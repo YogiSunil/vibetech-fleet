@@ -63,3 +63,5 @@ Desktop.ini
 # Temporary files
 tmp/
 temp/
+# Local code review archives
+fleet-review*.zip

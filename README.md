@@ -1,81 +1,156 @@
 # VibeTech Fleet
 
-A multi-tenant-ready fleet management platform designed for trucking companies to manage operations, track finances, and make informed freight pricing decisions.
+A multi-tenant-ready fleet management platform for trucking operations. The
+current backend includes authentication and the Fleet Management API; other
+product areas described in the approved design documents remain planned work.
 
-## Overview
-
-VibeTech Fleet centralizes fleet operations, shipment management, invoicing, payments, expenses, and financial reporting into a single application.
-
-The project is designed to support small trucking businesses while providing a foundation for future fleet expansion.
-
-## Core Features
-
-- Secure authentication and role-based access control
-- Organization-level data isolation
-- Fleet management and truck operating profiles
-- Customer and broker management
-- Freight load management
-- Invoice and partial payment tracking
-- Expense management
-- Truck-specific freight rate calculator
-- Financial and operational dashboards
-- Responsive light and dark interfaces
-
-## Technology Stack
+## Technology
 
 | Component | Technology |
 |---|---|
 | Frontend | React, TypeScript, Vite |
-| UI | Tailwind CSS, shadcn/ui |
-| Backend | Python, FastAPI |
-| Database | PostgreSQL |
-| ORM | SQLAlchemy 2.x |
-| Database Driver | Psycopg 3 |
-| Migrations | Alembic |
-| Containerization | Docker, Docker Compose |
-| CI/CD | GitHub Actions |
+| Backend | Python 3.12, FastAPI |
+| Database | PostgreSQL 16 |
+| ORM and migrations | SQLAlchemy 2.x, Alembic |
 | Testing | Pytest |
+| Containerization | Docker, Docker Compose |
 
-## System Architecture
+## Fleet API
 
-VibeTech Fleet follows a three-tier architecture with a modular monolith backend.
+All Fleet routes are under `/api/v1/trucks`. Every route requires an
+authenticated user and uses the organization attached to that verified session;
+clients cannot set truck ownership. Administrators can create and modify
+trucks. Employees have read-only access. Requests that target another
+organization's truck return `404`.
 
-The frontend communicates with a REST API powered by FastAPI. PostgreSQL provides persistent relational data storage.
+| Method | Route | Access |
+|---|---|---|
+| GET | `/api/v1/trucks` | Administrator, employee |
+| POST | `/api/v1/trucks` | Administrator |
+| GET | `/api/v1/trucks/{truck_id}` | Administrator, employee |
+| PATCH | `/api/v1/trucks/{truck_id}` | Administrator |
+| PATCH | `/api/v1/trucks/{truck_id}/status` | Administrator |
+| GET | `/api/v1/trucks/{truck_id}/operating-profile` | Administrator, employee |
+
+The list endpoint returns `items`, `total`, `limit`, and `offset`. It supports
+`limit` (default 20, maximum 100), `offset` (default 0), substring `search`
+(unit number, make, model, VIN, or license plate), `status`, and
+`equipment_type` filters. Results have deterministic unit-number/ID ordering.
+
+Supported equipment types are `straight_truck`, `tractor`, `cargo_van`, and
+`other`. Supported statuses are `available`, `dispatched`, `maintenance`, and
+`inactive`. Setting a truck to `inactive` deactivates it without deleting its
+history. Status changes use the dedicated status route.
+
+Truck operating profiles include fuel type, average MPG, fixed cost per day,
+maintenance cost per mile, driver compensation type, and driver compensation
+rate. Decimal fields are stored using PostgreSQL `NUMERIC` and serialized as
+decimal strings in API responses. Compensation types are `per_mile`, `per_day`,
+`per_load`, `percentage`, and `manual`.
+
+Truck modifications lock the matching organization-scoped row while validating
+and saving. This does not detect stale edits submitted from previously loaded
+forms; optimistic concurrency control remains future work.
+
+## Local Development
+
+Prerequisites: Docker Desktop with Docker Compose and Git.
+
+1. Copy `.env.example` to `.env` and set secure local values.
+2. Start the services:
+
+   ```powershell
+   docker compose up --build -d
+   ```
+
+3. Apply database migrations:
+
+   ```powershell
+   docker compose exec backend alembic upgrade head
+   ```
+
+The backend is available at `http://localhost:8000`. Health and readiness
+checks are `/health` and `/ready`; development OpenAPI documentation is at
+`/docs`.
+
+## Tests
+
+Integration tests require `APP_ENV=testing` and an explicit
+`TEST_DATABASE_URL` for the non-superuser `fleet_test`, the database
+`vibetech_fleet_test`, and host `fleet-test-db`. The guard sets the application's
+database URL before integration modules are imported; it never falls back to
+the development URL. The names alone cannot prove a database is disposable:
+the operator must create it on a separate private Docker network as below.
+Never use an existing development or production database. Concurrent tests
+commit fictional records, so use a fresh disposable instance.
+
+From the project root, this PowerShell example creates an isolated in-memory
+PostgreSQL container and a test-only role. The sample passwords and signing key
+are for this temporary instance only. It stops only the container and network
+created by this invocation:
+
+```powershell
+$id = [guid]::NewGuid().ToString('N')
+$network = "fleet-test-$id"
+$container = "fleet-test-db-$id"
+$url = 'postgresql+psycopg://fleet_test:temporary-test-only@fleet-test-db/vibetech_fleet_test'
+docker compose build backend
+if ($LASTEXITCODE -ne 0) { throw 'Backend build failed' }
+docker network create $network
+if ($LASTEXITCODE -ne 0) { throw 'Test network creation failed' }
+try {
+    docker run -d --rm --name $container --network $network --network-alias fleet-test-db --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=fleet_test_admin -e POSTGRES_PASSWORD=temporary-admin-only -e POSTGRES_DB=vibetech_fleet_test postgres:16-alpine
+    if ($LASTEXITCODE -ne 0) { throw 'Test database start failed' }
+    $ready = $false
+    for ($i = 0; $i -lt 30; $i++) {
+        docker exec $container pg_isready -U fleet_test_admin -d vibetech_fleet_test
+        if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $ready) { throw 'Test database is not ready' }
+    docker exec $container psql -v ON_ERROR_STOP=1 -U fleet_test_admin -d vibetech_fleet_test -c "CREATE ROLE fleet_test LOGIN PASSWORD 'temporary-test-only' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION" -c 'ALTER DATABASE vibetech_fleet_test OWNER TO fleet_test'
+    if ($LASTEXITCODE -ne 0) { throw 'Test role setup failed' }
+    docker run --rm --network $network -e APP_ENV=testing -e "DATABASE_URL=$url" -e JWT_SECRET_KEY=temporary-test-signing-key-0123456789abcdef vibetech-fleet-backend alembic upgrade head
+    if ($LASTEXITCODE -ne 0) { throw 'Test migration failed' }
+    docker run --rm --network $network -v "${PWD}\backend\tests:/app/tests:ro" -e APP_ENV=testing -e "TEST_DATABASE_URL=$url" -e JWT_SECRET_KEY=temporary-test-signing-key-0123456789abcdef vibetech-fleet-backend sh -c 'PYTHONPATH=/app pytest -p no:cacheprovider tests -q'
+    if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+}
+finally {
+    if (docker ps -q --filter "name=^/$container$") { docker stop $container }
+    docker network rm $network
+}
+```
+
+For unit-only runs, select `tests/unit`; no PostgreSQL connection is required.
+Configure the normal required application settings for those tests. The project
+also includes PostgreSQL checks for tenant isolation, constraints, concurrent
+updates, duplicate creation, and transaction recovery.
 
 ## Documentation
 
 - [Product Requirements Document](docs/PRD.md)
-- [Database Design and ERD](docs/DATABASE_DESIGN.md)
+- [Database Design](docs/DATABASE_DESIGN.md)
 - [System Architecture](docs/ARCHITECTURE.md)
 - [UI/UX Design](docs/UI_UX_DESIGN.md)
 - [Development Plan](docs/DEVELOPMENT_PLAN.md)
 - [Deployment Guide](docs/DEPLOYMENT.md)
+- [Fleet Implementation Report](docs/reports/FLEET_IMPLEMENTATION_REPORT.md)
 
-## Development Status
+## Project Status
 
-Version: 0.1.0
-
-Status: In development
-
-## Getting Started
-
-Installation and Docker setup instructions will be added after the application infrastructure is implemented and verified.
-
-## Deployment
-
-Proposed application URL: https://fleet.myvibetech.com
-
-Production deployment is pending.
+Fleet Management backend functionality is implemented and verified locally.
+Customer/load/financial modules and frontend workflows are not implemented.
+Production deployment, monitoring, and academic submission requirements remain
+pending; no deployment or uptime-monitoring status is claimed here.
 
 ## Academic Project
 
-Developed as part of ACS 3220 — Docker, DevOps, and Deployments at Dominican University of California.
+Developed as part of ACS 3220 — Docker, DevOps, and Deployments at Dominican
+University of California.
 
 ## Author
 
-Sunil Nath
-
-GitHub: https://github.com/YogiSunil
+Sunil Nath — [GitHub](https://github.com/YogiSunil)
 
 ## License
 
