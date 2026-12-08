@@ -202,3 +202,26 @@ def test_database_rejects_missing_organization(db):
     with pytest.raises(IntegrityError):
         db.flush()
     savepoint.rollback()
+
+
+@pytest.mark.parametrize("field", [
+    "average_mpg", "fixed_cost_per_day", "maintenance_cost_per_mile", "driver_pay_rate",
+])
+def test_database_rejects_nan_truck_operating_values(db, organizations, field):
+    organization, _ = organizations
+    savepoint = db.begin_nested()
+    db.add(Truck(
+        organization_id=organization.id, unit_number=f"NAN-{uuid4().hex[:8]}",
+        make="Example", model="Example", year=2024, equipment_type="other",
+        **{field: Decimal("NaN")},
+    ))
+    with pytest.raises(IntegrityError) as error:
+        db.flush()
+    assert error.value.orig.diag.constraint_name == "ck_trucks_finite_numeric"
+    savepoint.rollback()
+
+
+def test_database_accepts_zero_cost_and_null_truck_operating_values(db, organizations):
+    organization, _ = organizations
+    truck = make_truck(db, organization.id, fixed_cost_per_day=0, maintenance_cost_per_mile=0, driver_pay_rate=0)
+    assert truck.average_mpg is None

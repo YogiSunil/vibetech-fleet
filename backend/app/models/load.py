@@ -24,6 +24,16 @@ class Load(Base):
         CheckConstraint("status != 'delivered' OR (truck_id IS NOT NULL AND actual_delivery_at IS NOT NULL)", name="ck_loads_delivered"),
         CheckConstraint("status = 'delivered' OR actual_delivery_at IS NULL", name="ck_loads_actual_delivery_status"),
         CheckConstraint("status != 'in_transit' OR truck_id IS NOT NULL", name="ck_loads_in_transit_truck"),
+        CheckConstraint(
+            "freight_rate <> 'NaN'::numeric AND additional_charges <> 'NaN'::numeric "
+            "AND (loaded_miles IS NULL OR loaded_miles <> 'NaN'::numeric) "
+            "AND (deadhead_miles IS NULL OR deadhead_miles <> 'NaN'::numeric) "
+            "AND (repositioning_miles IS NULL OR repositioning_miles <> 'NaN'::numeric) "
+            "AND (weight_lbs IS NULL OR weight_lbs <> 'NaN'::numeric) "
+            "AND (temperature_min_f IS NULL OR temperature_min_f <> 'NaN'::numeric) "
+            "AND (temperature_max_f IS NULL OR temperature_max_f <> 'NaN'::numeric)",
+            name="ck_loads_finite_numeric",
+        ),
         Index("ix_loads_organization_status", "organization_id", "status"),
         Index("ix_loads_organization_truck", "organization_id", "truck_id"),
         Index("ix_loads_organization_customer", "organization_id", "customer_id"),

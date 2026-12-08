@@ -94,6 +94,13 @@ class Truck(Base):
             "OR payload_capacity_lbs <= gvwr_lbs",
             name="ck_trucks_payload_not_over_gvwr",
         ),
+        CheckConstraint(
+            "(average_mpg IS NULL OR average_mpg <> 'NaN'::numeric) "
+            "AND (fixed_cost_per_day IS NULL OR fixed_cost_per_day <> 'NaN'::numeric) "
+            "AND (maintenance_cost_per_mile IS NULL OR maintenance_cost_per_mile <> 'NaN'::numeric) "
+            "AND (driver_pay_rate IS NULL OR driver_pay_rate <> 'NaN'::numeric)",
+            name="ck_trucks_finite_numeric",
+        ),
         Index(
             "ix_trucks_organization_status",
             "organization_id",

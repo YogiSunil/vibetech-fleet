@@ -1,7 +1,7 @@
 # VibeTech Fleet
 
 A multi-tenant-ready fleet management platform for trucking operations. The
-current backend includes authentication, Fleet, Customer, and Load APIs; other
+current backend includes authentication, Fleet, Customer, Load, and financial APIs; other
 product areas described in the approved design documents remain planned work.
 
 ## Technology
@@ -97,6 +97,64 @@ is unknown until loaded, deadhead, and repositioning miles are all known.
 Revenue-per-mile values are null when their mileage denominator is unknown or
 zero. Decimal responses are serialized as strings.
 
+## Financial management
+
+All financial operations require authentication and tenant-scoped access.
+
+| Route | Read | Create | Modify |
+|---|---|---|---|
+| `/api/v1/invoices` and `/api/v1/invoices/{id}` | Admin, employee | Admin, employee | Admin |
+| `/api/v1/invoices/{id}/void` | — | Admin | — |
+| `/api/v1/invoices/{id}/payments` | Admin, employee | Admin | Not supported |
+| `/api/v1/expenses` and `/api/v1/expenses/{id}` | Admin; employees see their own | Admin, employee | Admin |
+
+Invoices require delivered loads. Multiple non-void invoices may partially
+bill a load, but their total cannot exceed its freight rate plus approved
+additional charges. Payment totals, outstanding balance and `unpaid`,
+`partially_paid` or `paid` status are derived from transactions. A void invoice
+retains its original amount and payment status but has zero outstanding
+receivable balance and is never overdue. An unfiltered invoice list includes
+both void and non-void invoices. The `unpaid` and `partially_paid` payment
+status filters exclude void invoices unless `void=true` is explicitly supplied;
+`void=false` restricts the list to non-void invoices. Overdue is a separate
+indicator, true only for a non-void invoice with a positive balance past its due date.
+Business dates use the organization's timezone, with logged UTC fallback for
+an invalid timezone. A disputed invoice remains independently flagged.
+
+Payment POST requires a client-generated UUID `idempotency_key`. A new payment
+returns 201; an equivalent retry returns 200 and the original transaction,
+including after the invoice is fully paid. Reusing the key for a different
+payload returns 409. Payments cannot exceed the remaining balance. Once any
+payment exists, the invoice number, amount, currency, issue date and load
+association are frozen; notes, dispute state and a valid due date remain
+editable by an administrator. An invoice with payments cannot be voided.
+
+Invoice creation and updates lock the parent load before calculating billed
+revenue; updates and voids then lock the invoice. Payments lock the invoice,
+serializing them against competing payments, amount changes and voids.
+Amounts use `NUMERIC(14,2)` and Decimal arithmetic. Incoming non-finite values
+and amounts with unsupported precision are rejected; output is formatted to
+two decimal places. PostgreSQL checks also reject NaN for load financial,
+mileage, weight and temperature values, truck operating values, and financial
+amounts.
+
+Expenses can be company-wide, truck-specific or load-specific. When both
+references are supplied, the truck must match the load. A load-only expense's
+effective truck follows reassignment of a nonterminal load; an explicit
+truck/load expense blocks conflicting reassignment. Delivered-load attribution
+is preserved. Truck/load matching is enforced transactionally in the service,
+not with a cross-table database constraint. Inactive trucks can retain and
+receive historical expenses. A combined reference is one expense, not two.
+
+Classifications distinguish operating expenses from `financing_principal`,
+`financing_interest`, `capital_expenditure`, and `other_cash_outflow`. Record
+known principal and interest splits separately; no split is inferred.
+Earned load revenue, invoiced revenue, collected cash, outstanding receivables,
+operating expenses and other cash outflows are different measures. This is not
+formal accounting or verified net profit. Credit notes, taxes, extra surcharges,
+refunds, reversals, payment processing, accounting integrations, amortization
+and depreciation are not implemented.
+
 ## Local Development
 
 Prerequisites: Docker Desktop with Docker Compose and Git.
@@ -113,6 +171,11 @@ Prerequisites: Docker Desktop with Docker Compose and Git.
    ```powershell
    docker compose exec backend alembic upgrade head
    ```
+
+The numeric-integrity migration `f5e8a1b29c04` requires existing load and
+truck numeric values to be free of PostgreSQL NaN. Inspect and resolve any
+incompatible records deliberately before applying it; the migration does not
+alter business records.
 
 The backend is available at `http://localhost:8000`. Health and readiness
 checks are `/health` and `/ready`; development OpenAPI documentation is at
@@ -183,8 +246,8 @@ updates, duplicate creation, and transaction recovery.
 
 ## Project Status
 
-Fleet, Customer, and Load backend functionality is implemented and verified
-locally. Invoices, payments, expenses, financial reports, and frontend workflows
+Fleet, Customer, Load, Invoice, Payment, and Expense backend functionality is
+implemented and verified locally. Financial reports and frontend workflows
 are not implemented.
 Production deployment, monitoring, and academic submission requirements remain
 pending; no deployment or uptime-monitoring status is claimed here.

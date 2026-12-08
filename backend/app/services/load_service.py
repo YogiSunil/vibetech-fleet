@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.errors import database_operation
-from app.models import Customer, Load
+from app.models import Customer, Expense, Load
 from app.schemas.load import LoadCreate, LoadData, LoadStatusUpdate, LoadUpdate
 from app.services.customer_service import _get_customer
 from app.services.truck_service import _get_truck
@@ -116,6 +116,15 @@ def update_load(db: Session, organization_id: UUID, load_id: UUID, changes: Load
             raise HTTPException(status_code=409, detail="Delivered load revenue or delivery time cannot be changed")
         if record.status == "in_transit" and "truck_id" in updates and updates["truck_id"] != record.truck_id:
             raise HTTPException(status_code=409, detail="Active truck assignment cannot be changed")
+        if "truck_id" in updates and updates["truck_id"] != record.truck_id:
+            explicit_truck = Expense.truck_id.is_not(None)
+            mismatch = Expense.truck_id != updates["truck_id"] if updates["truck_id"] is not None else explicit_truck
+            conflicting = db.scalar(select(Expense.id).where(
+                Expense.organization_id == organization_id,
+                Expense.load_id == load_id, explicit_truck, mismatch,
+            ).limit(1))
+            if conflicting is not None:
+                raise HTTPException(status_code=409, detail="Load assignment conflicts with an expense")
         merged = {field: getattr(record, field) for field in LoadData.model_fields}
         merged.update(updates)
         try:

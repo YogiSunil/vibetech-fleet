@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from datetime import datetime, timezone
+from decimal import Decimal
 from threading import Barrier, Event
 from uuid import uuid4
 from unittest.mock import patch
@@ -298,3 +299,36 @@ def test_repeated_terminal_status_does_not_release_new_assignment(resources, ter
     with Session(engine) as db:
         assert get_load(db, org_id, second).status == "in_transit"
         assert _get_truck(db, org_id, truck_id).status == "dispatched"
+
+
+@pytest.mark.parametrize("field", [
+    "freight_rate", "additional_charges", "loaded_miles", "deadhead_miles",
+    "repositioning_miles", "weight_lbs", "temperature_min_f", "temperature_max_f",
+])
+def test_load_database_rejects_nan(resources, field):
+    org_id, customer_id, truck_id = resources
+    values = {
+        "organization_id": org_id, "customer_id": customer_id, "truck_id": truck_id,
+        "load_number": uuid4().hex, "pickup_address": "Origin",
+        "delivery_address": "Destination", "freight_rate": 100,
+    }
+    values[field] = Decimal("NaN")
+    with Session(engine) as db:
+        db.add(Load(**values))
+        with pytest.raises(IntegrityError) as error:
+            db.commit()
+        assert error.value.orig.diag.constraint_name == "ck_loads_finite_numeric"
+        db.rollback()
+        assert db.scalar(select(Organization.id).where(Organization.id == org_id)) == org_id
+
+
+def test_load_database_allows_nulls_zeros_and_negative_temperatures(resources):
+    org_id, customer_id, truck_id = resources
+    with Session(engine) as db:
+        db.add(Load(
+            organization_id=org_id, customer_id=customer_id, truck_id=truck_id,
+            load_number=uuid4().hex, pickup_address="Origin", delivery_address="Destination",
+            freight_rate=0, additional_charges=0, loaded_miles=0, deadhead_miles=0,
+            repositioning_miles=0, temperature_min_f=-10, temperature_max_f=0,
+        ))
+        db.commit()
