@@ -1,7 +1,7 @@
 # VibeTech Fleet
 
 A multi-tenant-ready fleet management platform for trucking operations. The
-current backend includes authentication and the Fleet Management API; other
+current backend includes authentication, Fleet, Customer, and Load APIs; other
 product areas described in the approved design documents remain planned work.
 
 ## Technology
@@ -51,6 +51,51 @@ decimal strings in API responses. Compensation types are `per_mile`, `per_day`,
 Truck modifications lock the matching organization-scoped row while validating
 and saving. This does not detect stale edits submitted from previously loaded
 forms; optimistic concurrency control remains future work.
+
+## Customers and loads
+
+Both administrators and employees can use these authenticated, tenant-scoped
+operations:
+
+| Method | Route |
+|---|---|
+| GET, POST | `/api/v1/customers` |
+| GET, PATCH | `/api/v1/customers/{customer_id}` |
+| GET, POST | `/api/v1/loads` |
+| GET, PATCH | `/api/v1/loads/{load_id}` |
+| PATCH | `/api/v1/loads/{load_id}/status` |
+
+Customer types are `broker`, `direct_shipper`, and `other`. Customer PATCH can
+activate or deactivate an existing customer; existing loads retain their
+associations. Lists accept `limit`, `offset`, `search`, `customer_type`, and
+`is_active`.
+
+Loads begin `booked`. Valid transitions are `booked` to `in_transit` or
+`cancelled`, and `in_transit` to `delivered` or `cancelled`; terminal states
+cannot transition further. Repeating the current status is idempotent. Delivery
+accepts a timezone-aware actual timestamp that is not in the future, or records
+the current UTC time if omitted. Creation and ordinary PATCH cannot set it;
+non-delivered loads cannot have one.
+
+Several booked loads can reference a truck. Dispatch requires an `available`
+truck, and a database index prevents two in-transit loads on the same truck.
+Assigning an inactive customer or an inactive or maintenance truck is rejected.
+Dispatch atomically changes the truck to `dispatched`; delivery or cancellation
+of an in-transit load releases it to `available` if no other active assignment
+exists. Creating or cancelling a booked load does not change truck status.
+Trucks with in-transit loads cannot be manually changed away from `dispatched`.
+Delivered/cancelled associations are preserved; delivered revenue and actual
+delivery time cannot be edited.
+
+Load lists support `limit`, `offset`, `search`, `status`, `customer_id`,
+`truck_id`, `pickup_from`, `pickup_to`, `delivered_from`, and `delivered_to`.
+Date filters use inclusive UTC calendar dates, independently of organization
+timezone. Both lists order deterministically and return a matching total.
+
+Load revenue is freight rate plus additional charges, not profit. Total mileage
+is unknown until loaded, deadhead, and repositioning miles are all known.
+Revenue-per-mile values are null when their mileage denominator is unknown or
+zero. Decimal responses are serialized as strings.
 
 ## Local Development
 
@@ -138,8 +183,9 @@ updates, duplicate creation, and transaction recovery.
 
 ## Project Status
 
-Fleet Management backend functionality is implemented and verified locally.
-Customer/load/financial modules and frontend workflows are not implemented.
+Fleet, Customer, and Load backend functionality is implemented and verified
+locally. Invoices, payments, expenses, financial reports, and frontend workflows
+are not implemented.
 Production deployment, monitoring, and academic submission requirements remain
 pending; no deployment or uptime-monitoring status is claimed here.
 

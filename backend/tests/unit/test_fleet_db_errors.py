@@ -5,7 +5,8 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app.services.truck_service import _commit_or_conflict, _database_operation
+from app.db.errors import database_operation
+from app.services.truck_service import _commit_or_conflict
 
 
 class FakeDatabase:
@@ -48,7 +49,7 @@ def test_integrity_errors_are_mapped_and_rolled_back(constraint, expected, caplo
 def test_other_database_errors_are_safe_and_rolled_back(caplog):
     db = FakeDatabase(None)
 
-    @_database_operation
+    @database_operation
     def operation(db):
         raise OperationalError("secret SQL", {"password": "secret"}, Exception("secret"))
 

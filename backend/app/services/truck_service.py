@@ -1,14 +1,14 @@
 import logging
-from functools import wraps
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import CheckConstraint, func, or_, select
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Truck
+from app.db.errors import database_operation
+from app.models import Load, Truck
 from app.schemas.truck import (
     TruckCreate,
     TruckOperatingProfileResponse,
@@ -23,21 +23,6 @@ _TRUCK_CHECK_CONSTRAINTS = {
     if isinstance(constraint, CheckConstraint)
 }
 logger = logging.getLogger(__name__)
-
-
-def _database_operation(function):
-    @wraps(function)
-    def wrapped(db: Session, *args, **kwargs):
-        try:
-            return function(db, *args, **kwargs)
-        except SQLAlchemyError as exc:
-            db.rollback()
-            logger.error("Fleet database operation failed (%s)", type(exc).__name__)
-            raise HTTPException(
-                status_code=500, detail="Fleet database operation failed"
-            ) from None
-
-    return wrapped
 
 
 def _commit_or_conflict(db: Session) -> None:
@@ -64,7 +49,7 @@ def _commit_or_conflict(db: Session) -> None:
         ) from None
 
 
-@_database_operation
+@database_operation
 def create_truck(
     db: Session,
     organization_id: UUID,
@@ -102,12 +87,12 @@ def _get_truck(
     return truck
 
 
-@_database_operation
+@database_operation
 def get_truck(db: Session, organization_id: UUID, truck_id: UUID) -> Truck:
     return _get_truck(db, organization_id, truck_id)
 
 
-@_database_operation
+@database_operation
 def list_trucks(
     db: Session,
     organization_id: UUID,
@@ -158,7 +143,7 @@ def list_trucks(
     return trucks, int(total or 0)
 
 
-@_database_operation
+@database_operation
 def update_truck(
     db: Session,
     organization_id: UUID,
@@ -192,7 +177,7 @@ def update_truck(
     return truck
 
 
-@_database_operation
+@database_operation
 def update_truck_status(
     db: Session,
     organization_id: UUID,
@@ -200,6 +185,19 @@ def update_truck_status(
     truck_status: str,
 ) -> Truck:
     truck = _get_truck(db, organization_id, truck_id, for_update=True)
+    if truck_status != "dispatched":
+        active = db.scalar(
+            select(Load.id).where(
+                Load.organization_id == organization_id,
+                Load.truck_id == truck_id,
+                Load.status == "in_transit",
+            ).limit(1)
+        )
+        if active is not None:
+            db.rollback()
+            raise HTTPException(
+                status_code=409, detail="Truck has an active load"
+            )
     truck.status = truck_status
     _commit_or_conflict(db)
     db.refresh(truck)
