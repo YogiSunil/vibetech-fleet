@@ -1,7 +1,8 @@
 # VibeTech Fleet
 
 A multi-tenant-ready fleet management platform for trucking operations. The
-current backend includes authentication, Fleet, Customer, Load, and financial APIs; other
+current backend includes authentication, Fleet, Customer, Load, financial, rate
+calculator, and dashboard APIs; other
 product areas described in the approved design documents remain planned work.
 
 ## Technology
@@ -154,6 +155,109 @@ operating expenses and other cash outflows are different measures. This is not
 formal accounting or verified net profit. Credit notes, taxes, extra surcharges,
 refunds, reversals, payment processing, accounting integrations, amortization
 and depreciation are not implemented.
+
+## Rate calculator
+
+`POST /api/v1/rate-calculator/calculate` requires an authenticated administrator
+or employee and an allowed Origin. The truck must belong to the authenticated
+organization. Calculation reads, but never changes, the truck profile. Omitted
+MPG, fixed cost per day, maintenance cost per mile, driver pay type and driver
+pay rate use the profile; request overrides, including zero, take precedence.
+Missing required assumptions return 422. Manual pay requires `manual_driver_cost`;
+an `allocated_fixed_cost_override` replaces daily cost times trip days.
+Deadhead and repositioning miles, reefer fuel, tolls, other trip costs,
+factoring percent and desired margin default to zero. Loaded miles, trip days
+and fuel price are required. Broker offer is optional. Null overrides, negative
+costs, non-finite values, excessive precision, nonpositive loaded miles, MPG or
+trip days, trip durations over 365 days, and impossible percentage denominators
+are rejected. Request Decimal precision and bounds are specified in the API
+schema.
+
+For example, with a real organization-owned truck ID:
+
+```json
+{
+  "truck_id": "00000000-0000-0000-0000-000000000001",
+  "loaded_miles": "800", "deadhead_miles": "100", "repositioning_miles": "100",
+  "trip_days": "2", "fuel_price_per_gallon": "4", "average_mpg": "10",
+  "driver_pay_type": "per_mile", "driver_pay_rate": "0.5",
+  "fixed_cost_per_day": "100", "maintenance_cost_per_mile": "0.1",
+  "reefer_fuel_cost": "50", "toll_cost": "20", "other_trip_cost": "30",
+  "factoring_fee_percent": "5", "desired_margin_percent": "15",
+  "broker_offer": "1700"
+}
+```
+
+The response contains the effective profile and its sources, trip assumptions,
+cost breakdown, actionable quotes, per-mile values and optional offer analysis.
+For this example the breakdown has `"base_trip_cost": "1300.00"`, the response
+has `"break_even_freight_rate": "1368.43"` and
+`"target_freight_rate": "1625.00"`, and the offer has
+`"estimated_surplus": "315.00"` and `"evaluation": "meets_target"`.
+
+Total miles are loaded plus deadhead plus repositioning. Fuel is total miles
+divided by MPG times fuel price; maintenance is total miles times maintenance
+rate. Driver compensation is miles times rate, days times rate, a per-load
+rate, or the supplied manual cost. Base cost includes these costs, allocated
+fixed costs and other trip costs, but excludes factoring. For percentage pay,
+driver pay is based on gross freight revenue and base cost excludes this
+revenue-dependent amount. With factoring fraction `f`, percentage driver
+fraction `p` (zero for other pay types), and desired margin fraction `m`,
+break-even is `base / (1 - f - p)` and target is
+`base / (1 - f - p - m)`. Offer surplus is the offer less base, factoring and
+percentage driver pay. No offer means no invented percentage driver cost.
+
+Calculations use Decimal without intermediate rounding. Display currency uses
+two decimals, half up; break-even and target quotes round **up** to cents, and
+offer classifications compare against those displayed thresholds. Gallons,
+per-mile values and offer margin use four decimals, half up; input mileage is
+retained at its supplied precision. An offer of zero has a null margin.
+Estimated trip surplus is an estimate, not verified net profit.
+
+## Dashboard
+
+| Route | Access |
+|---|---|
+| `GET /api/v1/dashboard/summary` | Admin (financial and operational); employee (operational only) |
+| `GET /api/v1/dashboard/trucks` | Admin |
+| `GET /api/v1/dashboard/revenue-expenses` | Admin |
+| `GET /api/v1/dashboard/receivables` | Admin |
+
+Summary, trucks and chart accept inclusive organization-local `start_date` and
+`end_date` and optional organization-owned `truck_id`. Defaults are the first
+day of the current local month and today, respectively; the maximum range is
+366 calendar days (dates from 1900 through 9998). Delivered timestamp
+boundaries are local midnight to the next local midnight converted to UTC,
+including daylight-saving changes. Financial date columns use inclusive local
+dates. Invalid organization timezones use the existing logged UTC fallback.
+This differs from the existing load-list UTC calendar-date filters.
+
+Earned revenue is delivered-load freight plus charges during the period;
+invoiced revenue is non-void invoice amounts by issue date; collected cash is
+payments by payment date. Operating expenses are recorded operating expenses
+by expense date; other classifications are separate. Recorded operating
+surplus is earned revenue minus operating expenses. Recorded cash movement is
+collected cash minus all recorded cash outflows. Neither is audited profit, a
+bank balance, or a formal cash-flow statement.
+
+Outstanding and overdue receivables are **current snapshots** of non-void
+invoices less all their payments, independent of the selected activity dates.
+Due today is not overdue; disputed outstanding amounts overlap other totals.
+Mutable invoice data cannot reconstruct historical receivable snapshots.
+Operational status counts are also current snapshots, while completed loads
+are period activity. Each dashboard response uses one read-only repeatable-read
+transaction; separate requests can see different committed data.
+
+An expense belongs to its explicit truck, otherwise its load's current truck,
+otherwise it is unallocated. Combined truck/load references count once;
+unallocated operating expenses are reported separately and are never assigned
+to a truck. Truck direct contribution excludes unallocated costs. Mileage uses
+only delivered loads with all three mileage components; aggregate per-mile
+metrics are null if any delivered load has incomplete mileage or total mileage
+is zero. Truck results paginate with `limit` (default 20, maximum 100) and
+`offset`. Charts use zero-filled daily buckets for up to 91 calendar days,
+otherwise monthly buckets. These analytics are not live tracking, market-rate
+intelligence or a formal accounting system.
 
 ## Local Development
 
