@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+sqlalchemy>=2.0,<3.0
+psycopg[binary]>=3.0,<4.0
+alembic
+pydantic-settings
+email-validator
+pwdlib[argon2]
+PyJWT
+pytest
+httpx
