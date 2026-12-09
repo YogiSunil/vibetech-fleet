@@ -1,0 +1,44 @@
+import { lazy, Suspense } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { Shell, Placeholder } from '@/components/layout/Shell'
+import { LoadingSkeleton } from '@/components/shared/States'
+import { Button } from '@/components/ui/button'
+import { Login } from '@/features/auth/Login'
+import { useAuth } from '@/features/auth/auth'
+
+const Dashboard = lazy(() => import('@/features/dashboard/Dashboard').then(module => ({ default: module.Dashboard })))
+
+function ProtectedRoute() {
+  const auth = useAuth()
+  if (auth.state === 'loading') return <main className="screen-center"><LoadingSkeleton label="Checking your session" /></main>
+  if (auth.state === 'error') return <main className="screen-center"><div><p>Unable to check your session.</p><Button onClick={auth.retry}>Try again</Button></div></main>
+  if (auth.state === 'anonymous') return <Navigate to="/login" replace />
+  return <Shell />
+}
+
+function AdminOnly({ children }: { children: React.ReactNode }) {
+  const { session } = useAuth()
+  return session?.user.role === 'admin' ? children : <div className="page"><div className="panel placeholder"><h1>Access restricted</h1><p>Administrator access is required.</p></div></div>
+}
+
+export default function App() {
+  return <Routes>
+    <Route path="/login" element={<Login />} />
+    <Route element={<ProtectedRoute />}>
+      <Route index element={<Navigate to="/dashboard" replace />} />
+      <Route path="/dashboard" element={<Suspense fallback={<LoadingSkeleton label="Loading dashboard" />}><Dashboard /></Suspense>} />
+      <Route path="/fleet" element={<Placeholder title="Fleet" />} />
+      <Route path="/fleet/:id" element={<Placeholder title="Truck details" />} />
+      <Route path="/customers" element={<Placeholder title="Customers" />} />
+      <Route path="/loads" element={<Placeholder title="Loads" />} />
+      <Route path="/loads/:id" element={<Placeholder title="Load details" />} />
+      <Route path="/invoices" element={<Placeholder title="Invoices" />} />
+      <Route path="/invoices/:id" element={<Placeholder title="Invoice details" />} />
+      <Route path="/expenses" element={<Placeholder title="Expenses" />} />
+      <Route path="/rate-calculator" element={<Placeholder title="Rate calculator" />} />
+      <Route path="/settings" element={<AdminOnly><Placeholder title="Settings" /></AdminOnly>} />
+      <Route path="/settings/users" element={<AdminOnly><Placeholder title="User management" /></AdminOnly>} />
+      <Route path="*" element={<Placeholder title="Page not found" />} />
+    </Route>
+  </Routes>
+}

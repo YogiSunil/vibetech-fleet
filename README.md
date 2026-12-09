@@ -9,11 +9,11 @@ product areas described in the approved design documents remain planned work.
 
 | Component | Technology |
 |---|---|
-| Frontend | React, TypeScript, Vite |
+| Frontend | React, TypeScript, Vite, Tailwind CSS, shadcn/ui, TanStack Query, Recharts |
 | Backend | Python 3.12, FastAPI |
 | Database | PostgreSQL 16 |
 | ORM and migrations | SQLAlchemy 2.x, Alembic |
-| Testing | Pytest |
+| Testing | Pytest, Vitest, React Testing Library, Playwright |
 | Containerization | Docker, Docker Compose |
 
 ## Fleet API
@@ -158,7 +158,7 @@ and depreciation are not implemented.
 
 ## Rate calculator
 
-`POST /api/v1/rate-calculator/calculate` requires an authenticated administrator
+`POST /api/v1/rate-calculator/calculate` requires an authenticated administrator or employee
 or employee and an allowed Origin. The truck must belong to the authenticated
 organization. Calculation reads, but never changes, the truck profile. Omitted
 MPG, fixed cost per day, maintenance cost per mile, driver pay type and driver
@@ -284,6 +284,59 @@ alter business records.
 The backend is available at `http://localhost:8000`. Health and readiness
 checks are `/health` and `/ready`; development OpenAPI documentation is at
 `/docs`.
+
+The application is at **http://localhost:3000**. Sign in with an existing
+active account; the application does not create accounts or default passwords.
+For a new local development database only, the existing interactive command
+`docker compose exec backend python -m app.scripts.seed_demo` can create a demo
+administrator after prompting for a password. It does not reset an existing
+account. Do not run it in production or against a database containing data you
+do not want changed.
+
+For frontend development, run the backend and database with Compose, then:
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://localhost:5173. Vite proxies `/api` to the backend at
+`127.0.0.1:8000`; Docker Nginx proxies the same paths to `backend:8000`.
+Use `localhost` as the browser hostname so the existing origin policy accepts
+login and logout. The backend owns authentication, authorization, HTTP-only
+session cookies, and origin-based CSRF checks; no authentication token is stored
+in browser storage. Only the theme preference is persisted locally.
+
+The login and dashboard are functional. Fleet, Customers, Loads, Invoices,
+Expenses, Rate Calculator, Settings, and detail routes are explicitly labeled
+placeholders, not management interfaces. Administrators see operational and
+financial analytics; employees see operational metrics only. Dashboard activity
+dates use the organization's timezone, while receivables and status counts are
+current snapshots. Per-mile metrics are unavailable when mileage is incomplete
+or zero. A chart converts decimal strings to JavaScript numbers for plotting;
+displayed monetary totals retain string-based precision.
+
+Frontend checks, from `frontend`:
+
+```powershell
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+The optional `npm run test:browser` requires a separately provisioned,
+disposable backend and fictional administrator and employee accounts sharing
+a test-only password. Set `E2E_BASE_URL`, `E2E_ADMIN_EMAIL`,
+`E2E_EMPLOYEE_EMAIL`, and `E2E_TEST_PASSWORD` in the process environment.
+The fixture must include a truck named `DEMO-101` and nonzero activity for
+the current month. Set `CHROME_PATH` to an installed Chrome executable, or
+install Playwright's Chromium with `npx playwright install chromium`.
+Optional `E2E_SCREENSHOTS` names an existing output directory. Never point
+these tests at production or use real credentials; they sign in and out,
+clear browser cookies, and exercise filters.
 
 ## Tests
 
