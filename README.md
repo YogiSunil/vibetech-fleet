@@ -98,6 +98,15 @@ is unknown until loaded, deadhead, and repositioning miles are all known.
 Revenue-per-mile values are null when their mileage denominator is unknown or
 zero. Decimal responses are serialized as strings.
 
+The authenticated Load Management interface at `/loads` and `/loads/{id}`
+supports searching, filtering, pagination, creation, editing, and confirmed
+dispatch, delivery, and cancellation for administrators and employees.
+Customer and truck choices include all API pages; historical assignments are
+preserved when editing. The backend remains authoritative for assignment and
+truck status changes. Scheduled and actual timestamps are displayed and entered
+in the organization's timezone; ambiguous or nonexistent local input times are
+rejected. List date filters use UTC calendar dates as described above.
+
 ## Financial management
 
 All financial operations require authentication and tenant-scoped access.

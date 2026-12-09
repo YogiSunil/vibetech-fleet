@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Login } from '@/features/auth/Login'
 import { Customers } from '@/features/customers/Customers'
 import { Fleet, TruckDetail } from '@/features/fleet/Fleet'
+import { Loads, LoadDetail } from '@/features/loads/Loads'
 import { useAuth } from '@/features/auth/auth'
 
 const Dashboard = lazy(() => import('@/features/dashboard/Dashboard').then(module => ({ default: module.Dashboard })))
@@ -32,8 +33,8 @@ export default function App() {
       <Route path="/fleet" element={<Fleet />} />
       <Route path="/fleet/:id" element={<TruckDetail />} />
       <Route path="/customers" element={<Customers />} />
-      <Route path="/loads" element={<Placeholder title="Loads" />} />
-      <Route path="/loads/:id" element={<Placeholder title="Load details" />} />
+      <Route path="/loads" element={<Loads />} />
+      <Route path="/loads/:id" element={<LoadDetail />} />
       <Route path="/invoices" element={<Placeholder title="Invoices" />} />
       <Route path="/invoices/:id" element={<Placeholder title="Invoice details" />} />
       <Route path="/expenses" element={<Placeholder title="Expenses" />} />
