@@ -170,6 +170,14 @@ is preserved. Truck/load matching is enforced transactionally in the service,
 not with a cross-table database constraint. Inactive trucks can retain and
 receive historical expenses. A combined reference is one expense, not two.
 
+The `/expenses` interface supports expense creation, filtering, details and
+administrator editing. Employees can create expenses and view only their own
+records; administrators can view organization expenses. Truck and load choices
+include all API pages, and the backend validates attribution. Expense amounts
+remain decimal strings. Expense creation has no backend idempotency key: if a
+request's outcome is uncertain, review the refreshed expense list before
+submitting another record.
+
 Classifications distinguish operating expenses from `financing_principal`,
 `financing_interest`, `capital_expenditure`, and `other_cash_outflow`. Record
 known principal and interest splits separately; no split is inferred.
