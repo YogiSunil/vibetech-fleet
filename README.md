@@ -110,6 +110,20 @@ rejected. List date filters use UTC calendar dates as described above.
 ## Financial management
 
 All financial operations require authentication and tenant-scoped access.
+The `/invoices` interface supports delivered-load invoicing, partial billing,
+invoice details and payment history. Administrators can edit eligible invoices,
+void unpaid invoices and record payments received outside the application;
+employees can view and create invoices but cannot modify them or record payments.
+Payment amounts remain decimal strings and balances come from the backend.
+
+An uncertain payment can be retried with the same request and idempotency key
+while the page remains open or after navigation within the application. After a
+browser refresh the original payload is not retained: refresh the payment
+history, compare it with external records, and explicitly confirm reconciliation
+before recording another payment. A browser-local marker signals this situation;
+it contains no payment payload or credentials. Clearing browser storage or
+using another browser or device removes this warning, so reconcile independently
+before recording a replacement payment.
 
 | Route | Read | Create | Modify |
 |---|---|---|---|

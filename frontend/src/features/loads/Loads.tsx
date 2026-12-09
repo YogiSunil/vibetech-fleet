@@ -120,7 +120,7 @@ export function LoadDetail() {
   const customer = refs.customers.data.find(option => option.id === item.customer_id)
   const truck = refs.trucks.data.find(option => option.id === item.truck_id)
   return <div className="page"><Link to="/loads">← Back to loads</Link>
-    <div className="page-heading"><div><span className="eyebrow">LOADS</span><h1>{item.load_number}</h1><p className="muted">Shipment details and lifecycle.</p></div><Button onClick={() => { setNotice(''); setEditing(true) }}>Edit load</Button></div>
+    <div className="page-heading"><div><span className="eyebrow">LOADS</span><h1>{item.load_number}</h1><p className="muted">Shipment details and lifecycle.</p></div><div className="management-actions">{item.status === 'delivered' && <Button asChild><Link to={`/invoices?load=${item.id}`}>Create invoice</Link></Button>}<Button onClick={() => { setNotice(''); setEditing(true) }}>Edit load</Button></div></div>
     {notice && <p role="status">{notice}</p>}
     {editing && <LoadForm key={item.id} load={item} customers={refs.customers.data} trucks={refs.trucks.data} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); setNotice('Load updated.') }} />}
     <div className="fleet-details">
