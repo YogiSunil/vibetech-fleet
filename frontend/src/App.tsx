@@ -10,6 +10,8 @@ import { Loads, LoadDetail } from '@/features/loads/Loads'
 import { Invoices, InvoiceDetail } from '@/features/invoices/Invoices'
 import { Expenses } from '@/features/expenses/Expenses'
 import { RateCalculator } from '@/features/rate-calculator/RateCalculator'
+import { Settings } from '@/features/settings/Settings'
+import { Team } from '@/features/settings/Team'
 import { useAuth } from '@/features/auth/auth'
 
 const Dashboard = lazy(() => import('@/features/dashboard/Dashboard').then(module => ({ default: module.Dashboard })))
@@ -42,8 +44,8 @@ export default function App() {
       <Route path="/invoices/:id" element={<InvoiceDetail />} />
       <Route path="/expenses" element={<Expenses />} />
       <Route path="/rate-calculator" element={<RateCalculator />} />
-      <Route path="/settings" element={<AdminOnly><Placeholder title="Settings" /></AdminOnly>} />
-      <Route path="/settings/users" element={<AdminOnly><Placeholder title="User management" /></AdminOnly>} />
+      <Route path="/settings" element={<Settings />} />
+      <Route path="/settings/users" element={<AdminOnly><Team /></AdminOnly>} />
       <Route path="*" element={<Placeholder title="Page not found" />} />
     </Route>
   </Routes>

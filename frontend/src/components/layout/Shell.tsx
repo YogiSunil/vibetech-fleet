@@ -16,7 +16,7 @@ const groups = [
     { name: 'Invoices', to: '/invoices', icon: CreditCard }, { name: 'Expenses', to: '/expenses', icon: CircleDollarSign },
     { name: 'Rate Calculator', to: '/rate-calculator', icon: Calculator },
   ] },
-  { title: 'ADMINISTRATION', links: [{ name: 'Settings', to: '/settings', icon: Settings, admin: true }] },
+  { title: 'ACCOUNT', links: [{ name: 'Settings', to: '/settings', icon: Settings }] },
 ]
 
 function Navigation({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {

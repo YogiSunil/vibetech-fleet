@@ -88,7 +88,7 @@ test('employee has operational data only and deep links survive refresh', async 
   await login(page, employee, password)
   await expect(page.getByRole('heading', { name: 'Fleet operations' })).toBeVisible()
   await expect(page.getByText('Financial overview')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Settings' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Rate Calculator' })).toBeVisible()
   expect(financialRequests).toEqual([])
   await page.getByRole('link', { name: 'Rate Calculator' }).click()

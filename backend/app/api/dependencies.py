@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Cookie, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token_claims
 from app.db.session import get_db
 from app.models import Organization, User
 
@@ -23,6 +23,7 @@ DatabaseSession = Annotated[
 class AuthContext:
     user: User
     organization: Organization
+    auth_version: int = 0
 
 
 def get_current_auth(
@@ -42,14 +43,15 @@ def get_current_auth(
     if not access_token:
         raise unauthorized
 
-    user_id = decode_access_token(access_token)
+    claims = decode_access_token_claims(access_token)
 
-    if user_id is None:
+    if claims is None:
         raise unauthorized
 
+    user_id, auth_version = claims
     user = db.get(User, user_id)
 
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.auth_version != auth_version:
         raise unauthorized
 
     organization = db.get(
@@ -63,6 +65,7 @@ def get_current_auth(
     return AuthContext(
         user=user,
         organization=organization,
+        auth_version=auth_version,
     )
 
 

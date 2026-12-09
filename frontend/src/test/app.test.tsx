@@ -49,6 +49,8 @@ function setup(role: 'admin' | 'employee' | null, route = '/dashboard', meState?
       current = 'admin'; return response(user('admin'))
     }
     if (url.endsWith('/auth/logout')) { current = null; return response({ message: 'ok' }) }
+    if (url.endsWith('/organization')) return response({ ...user('admin').organization, legal_name: null, email: null, phone: null, address: null, usdot_number: null, mc_number: null })
+    if (url.endsWith('/account')) return response({ ...user(current ?? 'employee').user, created_at: '2026-01-01T00:00:00Z', last_login_at: null })
     if (url.includes('/dashboard/summary')) return response({ start_date: '2026-01-01', end_date: '2026-01-31', truck_id: null, operational, ...(current === 'admin' ? { financial, currency: 'USD' } : {}) })
     if (url.includes('/dashboard/trucks')) return response(performance)
     if (url.includes('/dashboard/revenue-expenses')) return response({ grouping: 'day', buckets: [] })
@@ -108,14 +110,21 @@ describe('authentication and dashboard', () => {
     const { calls } = setup('employee')
     expect(await screen.findByText('Fleet operations')).toBeInTheDocument()
     expect(screen.queryByText('Financial overview')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Rate Calculator' })).toBeInTheDocument()
     expect(calls.some(url => /dashboard\/(trucks|revenue-expenses|receivables)/.test(url))).toBe(false)
   })
 
-  it.each(['/settings', '/settings/users'])('restricts employee access to %s', async route => {
-    setup('employee', route)
+  it('restricts employee access to team management', async () => {
+    setup('employee', '/settings/users')
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
+  })
+
+  it('allows employee personal settings without company modification', async () => {
+    setup('employee', '/settings')
+    expect(await screen.findByRole('heading', { name: 'Personal account' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save company' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Manage team' })).not.toBeInTheDocument()
   })
 
   it('lets an employee open the rate calculator', async () => {

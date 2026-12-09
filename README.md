@@ -2,7 +2,7 @@
 
 A multi-tenant-ready fleet management platform for trucking operations. The
 current backend includes authentication, Fleet, Customer, Load, financial, rate
-calculator, and dashboard APIs; other
+calculator, dashboard, Settings, and User Management APIs; other
 product areas described in the approved design documents remain planned work.
 
 ## Technology
@@ -15,6 +15,34 @@ product areas described in the approved design documents remain planned work.
 | ORM and migrations | SQLAlchemy 2.x, Alembic |
 | Testing | Pytest, Vitest, React Testing Library, Playwright |
 | Containerization | Docker, Docker Compose |
+
+## Settings and user management
+
+Both roles can view company information and update their own name and password
+at `/settings`; only administrators can change company details or manage users
+at `/settings/users`. Company currency remains read-only. Changing the IANA
+timezone affects business-date reporting and date presentation; existing UTC
+load-list filters retain their documented behavior.
+
+Administrators manually provision accounts by creating a user with a temporary
+password, communicating it through a secure channel, and asking the user to
+change it. Passwords must contain 12–128 characters. An administrator-assisted
+reset requires the administrator's current password. Email invitations and
+password recovery are not implemented. Users cannot change their own email.
+
+User changes are tenant-scoped. Administrators cannot demote or deactivate
+themselves, and organization-level transactional locking preserves at least
+one active administrator. Changes to a user's role, activation, email, or
+password invalidate that user's earlier tokens. Password changes require a
+new sign-in. Logging out clears the browser cookie but does not independently
+revoke copies of previously issued tokens. Authentication and password attempt
+limits are process-local, not shared across instances.
+
+Migration `b721e9f4d830` adds a default-zero authentication version without
+changing existing passwords. Apply the normal `alembic upgrade head` before
+starting the updated backend. Tokens issued before the migration lack the
+version claim and are rejected; users must sign in again. Do not downgrade a
+live database merely to test migrations.
 
 ## Fleet API
 
@@ -448,9 +476,8 @@ updates, duplicate creation, and transaction recovery.
 
 ## Project Status
 
-Fleet, Customer, Load, Invoice, Payment, and Expense backend functionality is
-implemented and verified locally. Financial reports and frontend workflows
-are not implemented.
+Fleet, Customer, Load, Invoice, Payment, Expense, Rate Calculator, Dashboard,
+Settings and User Management workflows are implemented and verified locally.
 Production deployment, monitoring, and academic submission requirements remain
 pending; no deployment or uptime-monitoring status is claimed here.
 

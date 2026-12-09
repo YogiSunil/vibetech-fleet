@@ -83,6 +83,7 @@ Stores authentication information and organization membership.
 | last_name | VARCHAR(100) | Required |
 | email | VARCHAR(255) | Unique, required |
 | password_hash | TEXT | Required |
+| auth_version | INTEGER | Required, default 0; authentication-token version |
 | role | VARCHAR(20) | Required |
 | is_active | BOOLEAN | Default true |
 | last_login_at | TIMESTAMPTZ | Nullable |
@@ -97,6 +98,12 @@ Supported roles:
 Email addresses must be normalized before storage.
 
 Passwords must be hashed using Argon2id. Plaintext passwords must never be stored.
+
+Migration `b721e9f4d830` adds `auth_version` with a safe default for existing
+users. Password, role, activation and administrator-driven email changes
+increment it transactionally. A JWT must contain the matching version; tokens
+without the claim are rejected. Organization-row locking serializes user
+administration and the active-administrator invariant.
 
 The MVP supports one organization per user. Multi-organization membership may be introduced later.
 

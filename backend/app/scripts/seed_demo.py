@@ -3,6 +3,7 @@ from getpass import getpass
 
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models import Organization, User
@@ -13,6 +14,8 @@ DEMO_ORGANIZATION = "VibeTech Demo Logistics"
 
 
 def seed_demo() -> None:
+    if settings.APP_ENV != "development":
+        raise SystemExit("Demo seeding is permitted only in development.")
     with SessionLocal() as db:
         existing_user = db.scalar(
             select(User).where(User.email == DEMO_EMAIL)
@@ -28,9 +31,9 @@ def seed_demo() -> None:
         if password != confirmation:
             raise SystemExit("Passwords do not match.")
 
-        if len(password) < 12:
+        if not 12 <= len(password) <= 128:
             raise SystemExit(
-                "Password must contain at least 12 characters."
+                "Password must contain 12 to 128 characters."
             )
 
         with db.begin_nested():

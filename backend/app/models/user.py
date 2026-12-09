@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -65,6 +66,10 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(
         Text,
         nullable=False,
+    )
+
+    auth_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
     )
 
     role: Mapped[str] = mapped_column(

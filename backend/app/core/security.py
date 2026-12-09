@@ -28,7 +28,7 @@ def verify_password(
     )
 
 
-def create_access_token(user_id: UUID) -> str:
+def create_access_token(user_id: UUID, auth_version: int = 0) -> str:
     """Generate a signed JWT access token."""
     now = datetime.now(timezone.utc)
 
@@ -42,6 +42,7 @@ def create_access_token(user_id: UUID) -> str:
         "exp": expires_at,
         "jti": str(uuid4()),
         "type": "access",
+        "ver": auth_version,
     }
 
     return jwt.encode(
@@ -51,22 +52,27 @@ def create_access_token(user_id: UUID) -> str:
     )
 
 
-def decode_access_token(token: str) -> UUID | None:
-    """Validate an access token and return its user ID."""
+def decode_access_token_claims(token: str) -> tuple[UUID, int] | None:
+    """Validate an access token and return its user ID and version."""
     try:
         payload = jwt.decode(
             token,
             settings.JWT_SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM],
             options={
-                "require": ["sub", "iat", "exp", "jti", "type"]
+                "require": ["sub", "iat", "exp", "jti", "type", "ver"]
             },
         )
 
-        if payload["type"] != "access":
+        if payload["type"] != "access" or type(payload["ver"]) is not int or payload["ver"] < 0:
             return None
 
-        return UUID(payload["sub"])
+        return UUID(payload["sub"]), payload["ver"]
 
     except (InvalidTokenError, ValueError, TypeError):
         return None
+
+
+def decode_access_token(token: str) -> UUID | None:
+    claims = decode_access_token_claims(token)
+    return claims[0] if claims else None

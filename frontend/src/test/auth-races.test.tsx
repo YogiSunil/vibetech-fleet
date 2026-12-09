@@ -199,4 +199,38 @@ describe('authentication identity races', () => {
     expect(screen.getByTestId('state')).toHaveTextContent('authenticated:admin')
     expect(TestChannel.latest.postMessage).not.toHaveBeenCalled()
   })
+
+  it('clears a revoked session when focus triggers verification', async () => {
+    let revoked = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/me')) return revoked ? response({}, 401) : response(session('admin'))
+      return response({ operational: { booked_loads: 1 } })
+    })
+    const client = setup(fetchMock)
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('authenticated:admin'))
+    revoked = true
+    act(() => window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('anonymous:-'))
+    expect(client.getQueryCache().getAll().filter(query => query.state.data !== undefined)).toHaveLength(0)
+    expect(TestChannel.latest.postMessage).toHaveBeenCalledWith('changed')
+  })
+
+  it('ignores a stale focus verification after login changes identity', async () => {
+    const old = deferred<Response>()
+    let meCount = 0
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/me')) return ++meCount === 1 ? response(session('admin')) : old.promise
+      if (url.endsWith('/auth/login')) return response(session('employee'))
+      return response({ operational: { booked_loads: 1 } })
+    })
+    setup(fetchMock)
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('authenticated:admin'))
+    act(() => window.dispatchEvent(new Event('focus')))
+    await userEvent.click(screen.getByRole('button', { name: 'Login employee' }))
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('authenticated:employee'))
+    await act(async () => old.resolve(response({}, 401)))
+    expect(screen.getByTestId('state')).toHaveTextContent('authenticated:employee')
+  })
 })

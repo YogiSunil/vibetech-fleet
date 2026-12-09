@@ -11,6 +11,8 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
   retry: () => void
+  refresh: () => Promise<void>
+  reverify: () => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -22,10 +24,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [attempt, setAttempt] = useState(0)
   const channel = useRef<BroadcastChannel | null>(null)
   const verification = useRef<AbortController | null>(null)
+  const refreshRequest = useRef<AbortController | null>(null)
+  const refreshSequence = useRef(0)
 
   const cancelInFlight = useCallback(() => {
     invalidateAuthRequests()
     verification.current?.abort()
+    refreshRequest.current?.abort()
+    refreshSequence.current++
     void queryClient.cancelQueries()
   }, [queryClient])
 
@@ -112,9 +118,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     channel.current?.postMessage('changed')
   }, [clearIdentity, reverifyIdentity])
 
+  const refresh = useCallback(async () => {
+    if (!session) return
+    const generation = getAuthGeneration()
+    const sequence = ++refreshSequence.current
+    refreshRequest.current?.abort()
+    const controller = new AbortController()
+    refreshRequest.current = controller
+    try {
+      const updated = await api.me(controller.signal)
+      if (sequence !== refreshSequence.current || generation !== getAuthGeneration()) return
+      if (updated.user.id !== session.user.id || updated.organization.id !== session.organization.id || updated.user.role !== session.user.role) {
+        clearIdentity()
+      } else if (JSON.stringify(updated) === JSON.stringify(session)) {
+        return
+      } else {
+        void queryClient.invalidateQueries()
+      }
+      setSession(updated)
+      channel.current?.postMessage('changed')
+    } catch (error) {
+      if (sequence === refreshSequence.current && generation === getAuthGeneration() && error instanceof ApiError && error.status === 401) {
+        clearIdentity()
+        setSession(null)
+        setState('anonymous')
+        channel.current?.postMessage('changed')
+      }
+      throw error
+    } finally {
+      if (refreshRequest.current === controller) refreshRequest.current = null
+    }
+  }, [session, clearIdentity, queryClient])
+
+  useEffect(() => {
+    if (state !== 'authenticated') return
+    const check = () => {
+      void refresh().catch(error => {
+        if (!(error instanceof DOMException && error.name === 'AbortError') && !(error instanceof ApiError && error.status === 401))
+          console.warn('Session refresh failed.')
+      })
+    }
+    window.addEventListener('focus', check)
+    const interval = window.setInterval(check, 60000)
+    return () => { window.removeEventListener('focus', check); window.clearInterval(interval) }
+  }, [state, refresh])
+
   const value = useMemo(() => ({
-    session, state, login, logout, retry: () => { setState('loading'); setAttempt(n => n + 1) },
-  }), [session, state, login, logout])
+    session, state, login, logout, refresh, reverify: () => reverifyIdentity(true),
+    retry: () => { setState('loading'); setAttempt(n => n + 1) },
+  }), [session, state, login, logout, refresh, reverifyIdentity])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

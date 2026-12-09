@@ -15,11 +15,13 @@ class LoginRateLimiter:
         email_limit: int = 5,
         window_seconds: int = 60,
         max_keys: int = 10000,
+        message: str = "Too many login attempts. Try again later.",
     ):
         self.ip_limit = ip_limit
         self.email_limit = email_limit
         self.window_seconds = window_seconds
         self.max_keys = max_keys
+        self.message = message
 
         self.attempts: dict[str, deque[float]] = {}
         self.lock = Lock()
@@ -55,7 +57,7 @@ class LoginRateLimiter:
             if len(self.attempts) + new_keys > self.max_keys:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="Too many login attempts. Try again later.",
+                    detail=self.message,
                     headers={
                         "Retry-After": str(self.window_seconds)
                     },
@@ -80,7 +82,7 @@ class LoginRateLimiter:
             if retry_after > 0:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="Too many login attempts. Try again later.",
+                    detail=self.message,
                     headers={
                         "Retry-After": str(retry_after)
                     },

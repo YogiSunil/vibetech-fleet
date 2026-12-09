@@ -34,6 +34,7 @@ def demo_account():
         last_name="Administrator",
         email="test@example.com",
         password_hash="not-a-real-password-hash",
+        auth_version=0,
         role="admin",
         is_active=True,
     )

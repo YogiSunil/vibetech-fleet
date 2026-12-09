@@ -34,6 +34,13 @@ The frontend communicates with the backend through a REST API. The backend proce
 
 The backend follows a modular monolith architecture. Business modules remain logically separated while operating within a single backend application.
 
+Settings endpoints enforce organization-scoped access. Administrative
+mutations lock the organization first, then revalidate and lock the acting
+administrator before changing user state. Authentication JWTs include a
+database-backed user version; security-sensitive user changes invalidate older
+tokens. HTTP-only cookies and CSRF protection remain in use. Logout clears the
+cookie but does not revoke a copied token; rate limits are process-local.
+
 Microservices are outside the initial MVP scope.
 
 ### 3.1 System Architecture Diagram

@@ -69,7 +69,7 @@ def login_user(
 
     user, organization = result
 
-    access_token = create_access_token(user.id)
+    access_token = create_access_token(user.id, user.auth_version)
 
     user.last_login_at = datetime.now(timezone.utc)
 
