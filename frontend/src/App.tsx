@@ -4,6 +4,8 @@ import { Shell, Placeholder } from '@/components/layout/Shell'
 import { LoadingSkeleton } from '@/components/shared/States'
 import { Button } from '@/components/ui/button'
 import { Login } from '@/features/auth/Login'
+import { Customers } from '@/features/customers/Customers'
+import { Fleet, TruckDetail } from '@/features/fleet/Fleet'
 import { useAuth } from '@/features/auth/auth'
 
 const Dashboard = lazy(() => import('@/features/dashboard/Dashboard').then(module => ({ default: module.Dashboard })))
@@ -27,9 +29,9 @@ export default function App() {
     <Route element={<ProtectedRoute />}>
       <Route index element={<Navigate to="/dashboard" replace />} />
       <Route path="/dashboard" element={<Suspense fallback={<LoadingSkeleton label="Loading dashboard" />}><Dashboard /></Suspense>} />
-      <Route path="/fleet" element={<Placeholder title="Fleet" />} />
-      <Route path="/fleet/:id" element={<Placeholder title="Truck details" />} />
-      <Route path="/customers" element={<Placeholder title="Customers" />} />
+      <Route path="/fleet" element={<Fleet />} />
+      <Route path="/fleet/:id" element={<TruckDetail />} />
+      <Route path="/customers" element={<Customers />} />
       <Route path="/loads" element={<Placeholder title="Loads" />} />
       <Route path="/loads/:id" element={<Placeholder title="Load details" />} />
       <Route path="/invoices" element={<Placeholder title="Invoices" />} />

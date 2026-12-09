@@ -308,9 +308,13 @@ login and logout. The backend owns authentication, authorization, HTTP-only
 session cookies, and origin-based CSRF checks; no authentication token is stored
 in browser storage. Only the theme preference is persisted locally.
 
-The login and dashboard are functional. Fleet, Customers, Loads, Invoices,
-Expenses, Rate Calculator, Settings, and detail routes are explicitly labeled
-placeholders, not management interfaces. Administrators see operational and
+The login, dashboard, Customers, and Fleet management pages are functional. Both
+administrators and employees can search, filter, create, and edit customers,
+including activating or deactivating them. Both roles can view trucks and their
+operating profiles; only administrators can create or modify trucks and change
+their status. Loads, Invoices, Expenses,
+Rate Calculator, Settings, and their detail routes remain placeholders.
+Administrators see operational and
 financial analytics; employees see operational metrics only. Dashboard activity
 dates use the organization's timezone, while receivables and status counts are
 current snapshots. Per-mile metrics are unavailable when mileage is incomplete

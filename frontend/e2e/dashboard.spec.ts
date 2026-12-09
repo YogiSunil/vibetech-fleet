@@ -94,9 +94,9 @@ test('employee has operational data only and deep links survive refresh', async 
   await page.getByRole('link', { name: 'Rate Calculator' }).click()
   await expect(page.getByRole('heading', { name: 'Rate calculator is coming soon' })).toBeVisible()
   await page.goto('/fleet/synthetic')
-  await expect(page.getByText('Truck details is coming soon')).toBeVisible()
+  await expect(page.getByText('Truck details are unavailable.')).toBeVisible()
   await page.reload()
-  await expect(page.getByText('Truck details is coming soon')).toBeVisible()
+  await expect(page.getByText('Truck details are unavailable.')).toBeVisible()
 })
 
 test('responsive dashboard and accessible mobile navigation', async ({ page }) => {
