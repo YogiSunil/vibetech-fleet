@@ -92,7 +92,7 @@ test('employee has operational data only and deep links survive refresh', async 
   await expect(page.getByRole('link', { name: 'Rate Calculator' })).toBeVisible()
   expect(financialRequests).toEqual([])
   await page.getByRole('link', { name: 'Rate Calculator' }).click()
-  await expect(page.getByRole('heading', { name: 'Rate calculator is coming soon' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Rate Calculator' })).toBeVisible()
   await page.goto('/fleet/synthetic')
   await expect(page.getByText('Truck details are unavailable.')).toBeVisible()
   await page.reload()

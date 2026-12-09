@@ -53,7 +53,7 @@ function setup(role: 'admin' | 'employee' | null, route = '/dashboard', meState?
     if (url.includes('/dashboard/trucks')) return response(performance)
     if (url.includes('/dashboard/revenue-expenses')) return response({ grouping: 'day', buckets: [] })
     if (url.includes('/dashboard/receivables')) return response(receivables)
-    if (url.includes('/trucks?')) return response({ items: [{ id: 'one', unit_number: 'TR-1', status: 'available' }], total: 1 })
+    if (url.includes('/trucks?')) return response({ items: [{ id: 'one', unit_number: 'TR-1', make: 'Example', model: 'Truck', equipment_type: 'tractor', status: 'available' }], total: 1 })
     return response({}, 404)
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -118,9 +118,10 @@ describe('authentication and dashboard', () => {
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
   })
 
-  it('lets an employee open the rate calculator placeholder', async () => {
+  it('lets an employee open the rate calculator', async () => {
     setup('employee', '/rate-calculator')
-    expect(await screen.findByRole('heading', { name: 'Rate calculator is coming soon' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Rate Calculator' })).toBeInTheDocument()
+    expect(await screen.findByLabelText('Truck')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Rate Calculator' })).toBeInTheDocument()
   })
 

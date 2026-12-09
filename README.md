@@ -189,8 +189,17 @@ and depreciation are not implemented.
 
 ## Rate calculator
 
+The `/rate-calculator` interface is available to administrators and employees.
+Select a truck to load its operating profile, enter trip assumptions and
+optionally compare a broker offer. Profile values can be overridden temporarily
+or restored without changing the saved truck. The interface displays backend
+break-even and target rates, per-mile values, a base cost breakdown and, when
+an offer is supplied, offer-dependent costs, surplus, margin and evaluation.
+Changing inputs marks previous results out of date. Estimates do not create or
+modify business records and are not guarantees of profitability.
+
 `POST /api/v1/rate-calculator/calculate` requires an authenticated administrator or employee
-or employee and an allowed Origin. The truck must belong to the authenticated
+and an allowed Origin. The truck must belong to the authenticated
 organization. Calculation reads, but never changes, the truck profile. Omitted
 MPG, fixed cost per day, maintenance cost per mile, driver pay type and driver
 pay rate use the profile; request overrides, including zero, take precedence.
@@ -339,12 +348,12 @@ login and logout. The backend owns authentication, authorization, HTTP-only
 session cookies, and origin-based CSRF checks; no authentication token is stored
 in browser storage. Only the theme preference is persisted locally.
 
-The login, dashboard, Customers, and Fleet management pages are functional. Both
+The login, dashboard, Customers, Fleet, Loads, Invoices, Expenses, and Rate
+Calculator pages are functional. Both
 administrators and employees can search, filter, create, and edit customers,
 including activating or deactivating them. Both roles can view trucks and their
 operating profiles; only administrators can create or modify trucks and change
-their status. Loads, Invoices, Expenses,
-Rate Calculator, Settings, and their detail routes remain placeholders.
+their status. Settings and user management remain placeholders.
 Administrators see operational and
 financial analytics; employees see operational metrics only. Dashboard activity
 dates use the organization's timezone, while receivables and status counts are
@@ -366,8 +375,9 @@ The optional `npm run test:browser` requires a separately provisioned,
 disposable backend and fictional administrator and employee accounts sharing
 a test-only password. Set `E2E_BASE_URL`, `E2E_ADMIN_EMAIL`,
 `E2E_EMPLOYEE_EMAIL`, and `E2E_TEST_PASSWORD` in the process environment.
-The fixture must include a truck named `DEMO-101` and nonzero activity for
-the current month. Set `CHROME_PATH` to an installed Chrome executable, or
+The fixture must include a truck named `DEMO-101` with MPG 10, fixed cost per
+day 100, maintenance cost per mile 0.1, and per-mile driver pay 0.5, plus
+nonzero activity for the current month. Set `CHROME_PATH` to an installed Chrome executable, or
 install Playwright's Chromium with `npx playwright install chromium`.
 Optional `E2E_SCREENSHOTS` names an existing output directory. Never point
 these tests at production or use real credentials; they sign in and out,
