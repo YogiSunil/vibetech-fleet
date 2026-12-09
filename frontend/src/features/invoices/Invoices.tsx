@@ -1,13 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ErrorState, LoadingSkeleton, StatusBadge } from '@/components/shared/States'
 import { useAuth } from '@/features/auth/auth'
 import type { CustomerOption, Load } from '@/features/loads/data'
-import { ApiError, getAuthGeneration, request } from '@/lib/api'
+import { ApiError, getAuthGeneration, request, requestBlob } from '@/lib/api'
 import { money } from '@/lib/format'
-import { allPages, hasPendingPayment, refreshFinancial, type Invoice, type Page, type Payment } from './data'
+import { allPages, hasPendingPayment, invoicePdfFilename, refreshFinancial, type Invoice, type Page, type Payment } from './data'
 import { InvoiceForm } from './InvoiceForm'
 import { PaymentForm } from './PaymentForm'
 
@@ -73,6 +73,134 @@ function Display({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{value}</dd></div>
 }
 
+function InvoicePdfActions({ invoice, identity }: { invoice: Invoice; identity: string }) {
+  const [action, setAction] = useState<'preview' | 'download' | 'print' | null>(null)
+  const [previewUrl, setPreviewUrl] = useState('')
+  const [error, setError] = useState('')
+  const actionRef = useRef(false)
+  const controllerRef = useRef<AbortController | null>(null)
+  const urlsRef = useRef(new Set<string>())
+  const printWindowRef = useRef<Window | null>(null)
+
+  function revokeUrl(url: string) {
+    if (urlsRef.current.delete(url)) URL.revokeObjectURL(url)
+  }
+
+  useEffect(() => () => {
+    controllerRef.current?.abort()
+    printWindowRef.current?.close()
+    urlsRef.current.forEach(url => URL.revokeObjectURL(url))
+    urlsRef.current.clear()
+  }, [identity, invoice.id])
+
+  function openForPrinting(url: string) {
+    const printWindow = window.open(url, '_blank')
+    if (!printWindow) {
+      setError('Allow pop-ups to open the PDF in your browser for printing.')
+      return
+    }
+    printWindow.opener = null
+    printWindowRef.current = printWindow
+  }
+
+  async function runPdfAction(kind: 'preview' | 'download' | 'print') {
+    if (actionRef.current) return
+    actionRef.current = true
+    setAction(kind)
+    setError('')
+    const generation = getAuthGeneration()
+    const controller = new AbortController()
+    controllerRef.current = controller
+    let printWindow: Window | null = null
+
+    if (kind === 'print') {
+      printWindow = window.open('about:blank', '_blank')
+      if (!printWindow) {
+        actionRef.current = false
+        controllerRef.current = null
+        setAction(null)
+        setError('Allow pop-ups to open the PDF in your browser for printing.')
+        return
+      }
+      printWindow.opener = null
+    }
+
+    try {
+      const disposition = kind === 'download' ? 'attachment' : 'inline'
+      const pdfPath = `/api/v1/invoices/${invoice.id}/pdf?disposition=${disposition}`
+      const { blob } = await requestBlob(
+        `/invoices/${invoice.id}/pdf?disposition=${disposition}`,
+        { signal: controller.signal },
+      )
+      const signature = await blob.slice(0, 5).text()
+      if (signature !== '%PDF-' || generation !== getAuthGeneration()
+        || controller.signal.aborted) {
+        throw new DOMException('Request cancelled', 'AbortError')
+      }
+      if (kind === 'preview') {
+        setPreviewUrl(pdfPath)
+      } else if (kind === 'download') {
+        const url = URL.createObjectURL(blob)
+        urlsRef.current.add(url)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = invoicePdfFilename(invoice.invoice_number)
+        document.body.append(anchor)
+        anchor.click()
+        anchor.remove()
+        window.setTimeout(() => revokeUrl(url), 1000)
+      } else if (printWindow) {
+        printWindow.location.replace(new URL(pdfPath, window.location.href).toString())
+        printWindowRef.current = null
+      }
+    } catch (failure) {
+      printWindow?.close()
+      if (printWindowRef.current === printWindow) printWindowRef.current = null
+      if (failure instanceof DOMException && failure.name === 'AbortError') return
+      setError(failure instanceof ApiError
+        ? failure.message
+        : 'Unable to prepare the invoice PDF. Please try again.')
+    } finally {
+      if (!controller.signal.aborted) setAction(null)
+      actionRef.current = false
+      if (controllerRef.current === controller) controllerRef.current = null
+    }
+  }
+
+  function closePreview() {
+    if (previewUrl) revokeUrl(previewUrl)
+    setPreviewUrl('')
+  }
+
+  return <>
+    <div className="management-actions invoice-pdf-actions" aria-label="Invoice PDF actions">
+      <Button variant="outline" disabled={action !== null} onClick={() => void runPdfAction('preview')}>
+        {action === 'preview' ? 'Preparing preview…' : 'Preview PDF'}
+      </Button>
+      <Button variant="outline" disabled={action !== null} onClick={() => void runPdfAction('download')}>
+        {action === 'download' ? 'Preparing download…' : 'Download PDF'}
+      </Button>
+      <Button variant="outline" disabled={action !== null} onClick={() => void runPdfAction('print')}>
+        {action === 'print' ? 'Opening PDF…' : 'Print invoice'}
+      </Button>
+    </div>
+    {error && <p role="alert" className="field-error">{error}</p>}
+    {previewUrl && <div className="pdf-preview-backdrop">
+      <section className="pdf-preview-panel" role="dialog" aria-modal="true" aria-labelledby="invoice-pdf-title">
+        <header className="pdf-preview-header">
+          <div><h2 id="invoice-pdf-title">Invoice PDF preview</h2><p className="muted">{invoice.invoice_number}</p></div>
+          <div className="management-actions">
+            <Button variant="outline" onClick={() => openForPrinting(previewUrl)}>Open to print</Button>
+            <Button variant="outline" onClick={closePreview} aria-label="Close PDF preview">Close</Button>
+          </div>
+        </header>
+        <iframe title="Invoice PDF preview" src={previewUrl} />
+        <p className="rate-help">If the preview is unavailable, download the PDF or open it in your browser’s PDF viewer.</p>
+      </section>
+    </div>}
+  </>
+}
+
 export function InvoiceDetail() {
   const { id = '' } = useParams()
   const location = useLocation()
@@ -116,6 +244,7 @@ export function InvoiceDetail() {
       {!paying && (paymentUncertain ? <Button onClick={() => setPaying(true)}>Resolve uncertain payment</Button> :
         !item.is_void && item.payment_status !== 'paid' && <Button onClick={() => setPaying(true)}>Record payment</Button>)}
       {!item.is_void && !hasPayments && !paymentUncertain && <Button variant="outline" disabled={pending || paying} onClick={() => void voidInvoice()}>Void invoice</Button>}</div>}</div>
+    <InvoicePdfActions key={`${identity}:${item.id}`} invoice={item} identity={identity} />
     {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="field-error">{error}</p>}
     {editing && <InvoiceForm invoice={item} onCancel={() => setEditing(false)} onSaved={(_, refreshFailed) => { setEditing(false); setNotice(refreshFailed ? 'Invoice updated, but the display could not be refreshed. Reload or retry the refresh.' : 'Invoice updated.') }} />}
     {paying && admin && <PaymentForm invoice={item} onClose={() => setPaying(false)} onSaved={warning => { setPaying(false); setNotice(warning ?? 'Payment recorded.') }} />}

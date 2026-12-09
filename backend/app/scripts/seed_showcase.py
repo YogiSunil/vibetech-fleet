@@ -18,6 +18,7 @@ from app.schemas.load import LoadData
 from app.schemas.payment import PaymentCreate
 from app.schemas.settings import UserCreate
 from app.schemas.truck import TruckCreate
+from app.services.invoice_pdf_service import create_billing_snapshot
 
 
 ORGANIZATION_ID = uuid5(NAMESPACE_URL, "https://example.com/vibetech-fleet/showcase")
@@ -88,7 +89,11 @@ def seed_showcase(db: Session, admin_password: str, employee_password: str) -> b
                              issue_date=issue, due_date=due, amount="800", currency="USD")
         if data.amount > loads[index].freight_rate + loads[index].additional_charges:
             raise ValueError("Showcase invoice exceeds load revenue.")
-        invoice = Invoice(organization_id=org.id, **data.model_dump())
+        invoice = Invoice(
+            organization_id=org.id,
+            billing_snapshot=create_billing_snapshot(org, customers[index % 6], loads[index], trucks[index % 4]),
+            **data.model_dump(),
+        )
         db.add(invoice)
         db.flush()
         if index >= 2:

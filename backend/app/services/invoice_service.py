@@ -3,15 +3,18 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.errors import database_operation
-from app.models import Customer, Invoice, Load, Organization, Payment
+from app.models import Customer, Invoice, Load, Organization, Payment, Truck
 from app.schemas.financial import business_date
 from app.schemas.invoice import InvoiceCreate, InvoiceResponse, InvoiceUpdate
+from app.schemas.invoice_pdf import InvoiceBillingSnapshot
 from app.services.financial import lock_invoice, lock_load, payment_total
+from app.services.invoice_pdf_service import create_billing_snapshot
 
 
 logger = logging.getLogger(__name__)
@@ -73,6 +76,24 @@ def get_invoice(db: Session, organization: Organization, invoice_id: UUID) -> In
 
 
 @database_operation
+def get_invoice_pdf_data(
+    db: Session,
+    organization: Organization,
+    invoice_id: UUID,
+) -> tuple[InvoiceResponse, InvoiceBillingSnapshot]:
+    query, _, _, _ = _invoice_query(organization)
+    row = db.execute(query.where(Invoice.id == invoice_id)).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    try:
+        snapshot = InvoiceBillingSnapshot.model_validate(row[0].billing_snapshot)
+    except (ValidationError, TypeError):
+        logger.error("Invoice PDF snapshot is missing or invalid")
+        raise HTTPException(status_code=500, detail="Invoice document unavailable") from None
+    return _response(row), snapshot
+
+
+@database_operation
 def list_invoices(db: Session, organization: Organization, *, limit: int, offset: int, search: str | None, payment_status: str | None, overdue: bool | None, disputed: bool | None, void: bool | None, customer_id: UUID | None, load_id: UUID | None, issue_from, issue_to, due_from, due_to) -> tuple[list[InvoiceResponse], int]:
     query, paid, status, is_overdue = _invoice_query(organization)
     if search:
@@ -119,11 +140,38 @@ def create_invoice(db: Session, organization: Organization, data: InvoiceCreate)
         load = lock_load(db, organization.id, data.load_id)
         if load.status != "delivered":
             raise HTTPException(status_code=409, detail="Only delivered loads can be invoiced")
-        currency = data.currency or organization.currency
-        if currency != organization.currency:
+        snapshot_organization = db.scalar(
+            select(Organization)
+            .where(Organization.id == organization.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if snapshot_organization is None:
+            raise HTTPException(status_code=409, detail="Invoice billing details are unavailable")
+        currency = data.currency or snapshot_organization.currency
+        if currency != snapshot_organization.currency:
             raise HTTPException(status_code=422, detail="Currency must match organization currency")
         _check_billable(db, organization.id, load, data.amount)
-        record = Invoice(organization_id=organization.id, **data.model_dump(exclude={"currency"}), currency=currency)
+        customer = db.scalar(
+            select(Customer)
+            .where(Customer.organization_id == organization.id, Customer.id == load.customer_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        truck = db.scalar(
+            select(Truck)
+            .where(Truck.organization_id == organization.id, Truck.id == load.truck_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ) if load.truck_id else None
+        if customer is None:
+            raise HTTPException(status_code=409, detail="Invoice billing details are unavailable")
+        record = Invoice(
+            organization_id=organization.id,
+            **data.model_dump(exclude={"currency"}),
+            currency=currency,
+            billing_snapshot=create_billing_snapshot(snapshot_organization, customer, load, truck),
+        )
         db.add(record)
         _commit_invoice(db)
         return get_invoice(db, organization, record.id)

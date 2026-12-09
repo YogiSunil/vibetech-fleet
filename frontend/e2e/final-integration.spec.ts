@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -124,20 +125,75 @@ test('complete fictional workflow reconciles dashboard and persists', async ({ p
   await page.getByRole('button', { name: 'Create invoice' }).click()
   await page.getByLabel('Delivered load *').selectOption({ label: 'FLOW-LOAD-1 — Fictional Workflow Broker' })
   await page.getByLabel('Invoice number *').fill('FLOW-INV-1')
-  await page.getByLabel('Amount *', { exact: true }).fill('1000')
+  await page.getByLabel('Amount *', { exact: true }).fill('400')
   await page.getByRole('button', { name: 'Save invoice' }).click()
   await expect(page.getByRole('heading', { name: 'FLOW-INV-1' })).toBeVisible()
   const invoiceUrl = page.url()
-  for (const amount of ['400', '600']) {
+  const invoiceId = new URL(invoiceUrl).pathname.split('/').pop()
+  if (!invoiceId) throw new Error('Invoice ID was not present in the detail URL')
+  const invoiceDetail = await page.request.get(`/api/v1/invoices/${invoiceId}`)
+  expect((await invoiceDetail.json()).amount).toBe('400.00')
+  const pdfResponse = await page.request.get(`/api/v1/invoices/${invoiceId}/pdf`)
+  expect(pdfResponse.status()).toBe(200)
+  expect(pdfResponse.headers()['content-type']).toBe('application/pdf')
+  expect((await pdfResponse.body()).subarray(0, 5).toString()).toBe('%PDF-')
+
+  await page.goto('/settings')
+  await page.getByLabel('Company name').fill('Fictional Workflow Fleet Updated')
+  await page.getByRole('button', { name: 'Save company' }).click()
+  await expect(page.getByText('Company settings saved.')).toBeVisible()
+  await page.goto(invoiceUrl)
+  await page.getByRole('button', { name: 'Preview PDF' }).click()
+  await expect(page.getByTitle('Invoice PDF preview')).toBeVisible()
+  await expect(page.getByTitle('Invoice PDF preview')).toHaveAttribute('src', `/api/v1/invoices/${invoiceId}/pdf?disposition=inline`)
+  await page.waitForTimeout(2000)
+  await shot(page, '15-invoice-pdf-preview.png')
+  const [printPage] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', { name: 'Open to print' }).click(),
+  ])
+  await printPage.waitForLoadState('domcontentloaded')
+  await printPage.waitForTimeout(2000)
+  if (process.env.E2E_SCREENSHOTS) await printPage.screenshot({ path: join(process.env.E2E_SCREENSHOTS, '18-invoice-pdf-print.png') })
+  await printPage.close()
+  await page.getByRole('button', { name: 'Close PDF preview' }).click()
+  const [invoiceDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download PDF' }).click(),
+  ])
+  expect(invoiceDownload.suggestedFilename()).toBe('invoice-FLOW-INV-1.pdf')
+  const pdfPath = await invoiceDownload.path()
+  if (!pdfPath) throw new Error('Invoice PDF download was not saved')
+  expect((await readFile(pdfPath)).subarray(0, 5).toString()).toBe('%PDF-')
+  await shot(page, '16-invoice-detail.png')
+
+  await page.goto('/invoices')
+  await page.getByRole('button', { name: 'Create invoice' }).click()
+  await page.getByLabel('Delivered load *').selectOption({ label: 'FLOW-LOAD-1 — Fictional Workflow Broker' })
+  await page.getByLabel('Invoice number *').fill('FLOW-INV-2')
+  await page.getByLabel('Amount *', { exact: true }).fill('600')
+  await page.getByRole('button', { name: 'Save invoice' }).click()
+  await expect(page.getByRole('heading', { name: 'FLOW-INV-2' })).toBeVisible()
+  const secondInvoiceUrl = page.url()
+
+  await page.goto(invoiceUrl)
+  for (const amount of ['100', '300']) {
     await page.getByRole('button', { name: 'Record payment' }).click()
     await page.getByLabel('Payment amount *').fill(amount)
     await page.getByRole('button', { name: 'Record payment' }).click()
     await expect(page.getByText('Payment recorded.')).toBeVisible()
-    await expect(page.locator('dl').filter({ hasText: 'Outstanding balance' })).toContainText(amount === '400' ? '$600.00' : '$0.00')
+    await expect(page.locator('dl').filter({ hasText: 'Outstanding balance' })).toContainText(amount === '100' ? '$300.00' : '$0.00')
   }
+  await page.goto(secondInvoiceUrl)
+  await page.getByRole('button', { name: 'Record payment' }).click()
+  await page.getByLabel('Payment amount *').fill('600')
+  await page.getByRole('button', { name: 'Record payment' }).click()
+  await expect(page.getByText('Payment recorded.')).toBeVisible()
+  await expect(page.locator('dl').filter({ hasText: 'Outstanding balance' })).toContainText('$0.00')
   await shot(page, '08-payment-history.png')
   await page.goto('/invoices')
   await expect(page.getByRole('row').filter({ hasText: 'FLOW-INV-1' })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'FLOW-INV-2' })).toBeVisible()
   await shot(page, '07-invoices.png')
 
   await page.goto('/expenses')
@@ -208,6 +264,20 @@ test('complete fictional workflow reconciles dashboard and persists', async ({ p
   await login(page, 'workflow-employee@example.com')
   await page.goto(invoiceUrl)
   await expect(page.getByRole('button', { name: 'Record payment' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Preview PDF' }).click()
+  await expect(page.getByTitle('Invoice PDF preview')).toBeVisible()
+  await page.waitForTimeout(2000)
+  await shot(page, '17-employee-invoice-pdf-preview.png')
+  await page.getByRole('button', { name: 'Close PDF preview' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const [mobileDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download PDF' }).click(),
+  ])
+  expect(mobileDownload.suggestedFilename()).toBe('invoice-FLOW-INV-1.pdf')
+  const mobilePdfPath = await mobileDownload.path()
+  if (!mobilePdfPath) throw new Error('Mobile invoice PDF download was not saved')
+  expect((await readFile(mobilePdfPath)).subarray(0, 5).toString()).toBe('%PDF-')
   expect((await page.request.get('/api/v1/users')).status()).toBe(403)
   expect((await page.request.get('/api/v1/dashboard/trucks')).status()).toBe(403)
 })

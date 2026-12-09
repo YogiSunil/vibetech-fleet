@@ -33,6 +33,8 @@ def test_showcase_is_isolated_repeatable_and_financially_consistent(monkeypatch)
             paid = db.scalar(select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.invoice_id == invoice.id))
             assert load.status == "delivered" and invoice.amount <= load.freight_rate + load.additional_charges
             assert paid <= invoice.amount
+            assert invoice.billing_snapshot["source"] == "invoice_created"
+            assert invoice.billing_snapshot["shipment"]["load_number"] == load.load_number
 
 
 def test_showcase_rejects_production(monkeypatch):

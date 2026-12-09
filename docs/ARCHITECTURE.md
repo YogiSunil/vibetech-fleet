@@ -334,6 +334,7 @@ List endpoints support limit and offset pagination.
 | GET | /invoices | Authenticated |
 | POST | /invoices | Authenticated |
 | GET | /invoices/{id} | Authenticated |
+| GET | /invoices/{id}/pdf | Authenticated |
 | PATCH | /invoices/{id} | Admin |
 | POST | /invoices/{id}/void | Admin |
 

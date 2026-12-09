@@ -13,6 +13,11 @@ export interface Payment {
 }
 export interface Page<T> { items: T[]; total: number }
 
+export function invoicePdfFilename(invoiceNumber: string) {
+  const safeNumber = invoiceNumber.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+|[.-]+$/g, '').slice(0, 80)
+  return `invoice-${safeNumber || 'document'}.pdf`
+}
+
 export async function allPages<T>(path: string, signal: AbortSignal): Promise<T[]> {
   const items: T[] = []
   for (;;) {

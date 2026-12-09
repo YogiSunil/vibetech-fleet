@@ -76,3 +76,5 @@ frontend-expense-management-review*.zip
 frontend-rate-calculator-review*.zip
 settings-user-management-review*.zip
 final-integration-review*.zip
+invoice-pdf-generation-review*.zip
+frontend/.tsupgrader/

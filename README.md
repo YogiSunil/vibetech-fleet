@@ -139,10 +139,33 @@ rejected. List date filters use UTC calendar dates as described above.
 
 All financial operations require authentication and tenant-scoped access.
 The `/invoices` interface supports delivered-load invoicing, partial billing,
-invoice details and payment history. Administrators can edit eligible invoices,
-void unpaid invoices and record payments received outside the application;
-employees can view and create invoices but cannot modify them or record payments.
-Payment amounts remain decimal strings and balances come from the backend.
+invoice details, payment history, and authenticated PDF preview, download, and
+printing from the invoice detail page. Administrators can edit eligible
+invoices, void unpaid invoices and record payments received outside the
+application; employees can view, create, and generate PDFs for invoices but
+cannot modify them or record payments. The PDF endpoint is
+`GET /api/v1/invoices/{id}/pdf`; its `disposition` is `inline` by default and
+may be set to `attachment` for download. It is tenant-scoped, requires the
+existing HTTP-only cookie session, and sends private no-store responses.
+The PDF shows the invoice's own amount (not the full load revenue), current
+payments and outstanding balance, plus the saved invoice status. A void
+invoice retains its original amount and payment history but shows zero
+outstanding balance. Printing opens the PDF in the browser's native viewer;
+browser pop-up and print behavior varies. Payment amounts remain decimal
+strings and balances come from the backend.
+
+Invoice creation saves a tenant-scoped snapshot of company, customer billing,
+and shipment identity for later PDF generation, including the organization's
+timezone. Shipment timestamps are rendered in that snapshotted timezone;
+invoice issue and due dates remain calendar dates. This keeps those displayed
+details stable if the source records are edited. Migration
+`9c4d2e8a731b` adds the snapshot column and reconstructs snapshots for existing
+invoices from current records; those documents are marked
+`migration_current_records` because they do not prove what the original
+issued invoice contained. Apply it through the normal `alembic upgrade head`
+deployment process after a protected backup and migration review. The PDF
+renderer uses bundled fonts and in-memory output; it does not persist
+generated documents or log customer billing contents.
 
 An uncertain payment can be retried with the same request and idempotency key
 while the page remains open or after navigation within the application. After a
@@ -190,6 +213,15 @@ status filters exclude void invoices unless `void=true` is explicitly supplied;
 indicator, true only for a non-void invoice with a positive balance past its due date.
 Business dates use the organization's timezone, with logged UTC fallback for
 an invalid timezone. A disputed invoice remains independently flagged.
+
+Invoice creation snapshots the company, customer billing identity, and shipment
+details used on the PDF. These details do not change when the source records
+are later edited. Existing invoices receive a migration-time snapshot from
+currently available records; that reconstruction is not evidence of the
+original issued document. The invoice's permitted current fields and payment
+totals remain authoritative and dynamic; the system does not keep a revision
+ledger. A carrier logo and configured payment instructions are not available,
+so PDFs use a text-only company header and do not invent remittance details.
 
 Payment POST requires a client-generated UUID `idempotency_key`. A new payment
 returns 201; an equivalent retry returns 200 and the original transaction,

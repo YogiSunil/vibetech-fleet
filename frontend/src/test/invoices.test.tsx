@@ -7,9 +7,9 @@ import { Invoices, InvoiceDetail } from '@/features/invoices/Invoices'
 import type { Invoice } from '@/features/invoices/data'
 import { invalidateAuthRequests } from '@/lib/api'
 
-const auth = vi.hoisted(() => ({ role: 'admin' }))
+const auth = vi.hoisted(() => ({ role: 'admin', userId: 'user', organizationId: 'org' }))
 vi.mock('@/features/auth/auth', () => ({
-  useAuth: () => ({ session: { user: { id: 'user', role: auth.role }, organization: { id: 'org', timezone: 'UTC', currency: 'USD' } } }),
+  useAuth: () => ({ session: { user: { id: auth.userId, role: auth.role }, organization: { id: auth.organizationId, timezone: 'UTC', currency: 'USD' } } }),
 }))
 const invoice: Invoice = {
   id: 'inv', load_id: 'load', load_number: 'LOAD-1', customer_id: 'customer', customer_name: 'Fictional',
@@ -23,6 +23,7 @@ function setup(path = '/invoices', record = invoice) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, init })
     if (init?.method === 'POST' || init?.method === 'PATCH') return json(record)
+    if (url.includes('/pdf')) return new Response('%PDF-test', { headers: { 'Content-Type': 'application/pdf' } })
     if (url.includes('/loads?')) return json({ items: [{ id: 'load', load_number: 'LOAD-1', customer_id: 'customer', freight_rate: '100.00', additional_charges: '0.00', total_revenue: '100.00' }], total: 1 })
     if (url.includes('/customers?')) return json({ items: [{ id: 'customer', company_name: 'Fictional' }], total: 1 })
     if (url.includes('/payments?')) return json({ items: [], total: 0 })
@@ -33,12 +34,31 @@ function setup(path = '/invoices', record = invoice) {
   vi.stubGlobal('fetch', fetchMock)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const invalidation = vi.spyOn(client, 'invalidateQueries')
-  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><Routes>
-    <Route path="/invoices" element={<Invoices />} /><Route path="/invoices/:id" element={<InvoiceDetail />} />
-  </Routes></MemoryRouter></QueryClientProvider>)
-  return { calls, fetchMock, invalidation }
+  const tree = () => <QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><Routes>
+      <Route path="/invoices" element={<Invoices />} /><Route path="/invoices/:id" element={<InvoiceDetail />} />
+    </Routes></MemoryRouter></QueryClientProvider>
+  const rendered = render(tree())
+  return { calls, fetchMock, invalidation, ...rendered, rerenderApp: () => rendered.rerender(tree()) }
 }
-afterEach(() => { localStorage.clear(); auth.role = 'admin'; Reflect.deleteProperty(navigator, 'locks'); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
+const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL')
+afterEach(() => {
+  localStorage.clear(); auth.role = 'admin'; auth.userId = 'user'; auth.organizationId = 'org'
+  Reflect.deleteProperty(navigator, 'locks')
+  if (originalCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL)
+  else Reflect.deleteProperty(URL, 'createObjectURL')
+  if (originalRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', originalRevokeObjectURL)
+  else Reflect.deleteProperty(URL, 'revokeObjectURL')
+  vi.unstubAllGlobals(); vi.restoreAllMocks()
+})
+
+function mockObjectUrls() {
+  const create = vi.fn(() => 'blob:invoice')
+  const revoke = vi.fn()
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: create })
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revoke })
+  return { create, revoke }
+}
 
 it('lists invoices with filters and paginated requests', async () => {
   const { calls } = setup()
@@ -204,4 +224,93 @@ it('ignores a payment response after an authentication change', async () => {
   expect(screen.queryByRole('button', { name: 'Retry the same payment' })).not.toBeInTheDocument()
   expect(localStorage.getItem('vibetech:pending-payment:org:inv')).toBe('pending')
   expect(invalidation).not.toHaveBeenCalled()
+})
+
+it('previews an authenticated PDF through the same-origin inline endpoint', async () => {
+  const { create, revoke } = mockObjectUrls()
+  const { calls } = setup('/invoices/inv')
+  await userEvent.click(await screen.findByRole('button', { name: 'Preview PDF' }))
+  expect(await screen.findByTitle('Invoice PDF preview')).toHaveAttribute('src', '/api/v1/invoices/inv/pdf?disposition=inline')
+  expect(calls.some(call => call.url.includes('/invoices/inv/pdf?disposition=inline'))).toBe(true)
+  expect(create).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Close PDF preview' }))
+  expect(revoke).not.toHaveBeenCalled()
+})
+
+it('downloads a PDF with the invoice filename', async () => {
+  mockObjectUrls()
+  const clicked: HTMLAnchorElement[] = []
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    clicked.push(this)
+  })
+  const { calls } = setup('/invoices/inv')
+  await userEvent.click(await screen.findByRole('button', { name: 'Download PDF' }))
+  await waitFor(() => expect(clicked).toHaveLength(1))
+  expect(clicked[0].download).toBe('invoice-INV-1.pdf')
+  expect(clicked[0].href).toBe('blob:invoice')
+  expect(calls.some(call => call.url.includes('/invoices/inv/pdf?disposition=attachment'))).toBe(true)
+})
+
+it('opens an authenticated PDF in the browser viewer for printing', async () => {
+  const { create } = mockObjectUrls()
+  const replace = vi.fn()
+  const printWindow = { opener: window, location: { replace }, close: vi.fn() } as unknown as Window
+  const open = vi.spyOn(window, 'open').mockReturnValue(printWindow)
+  const { calls } = setup('/invoices/inv')
+  await userEvent.click(await screen.findByRole('button', { name: 'Print invoice' }))
+  await waitFor(() => expect(replace).toHaveBeenCalledWith(expect.stringContaining('/api/v1/invoices/inv/pdf?disposition=inline')))
+  expect(open).toHaveBeenCalledWith('about:blank', '_blank')
+  expect(create).not.toHaveBeenCalled()
+  expect(calls.some(call => call.url.includes('/invoices/inv/pdf?disposition=inline'))).toBe(true)
+})
+
+it('reports PDF authorization failures without treating them as successful downloads', async () => {
+  const { fetchMock } = setup('/invoices/inv')
+  const original = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (input, init) => String(input).includes('/pdf')
+    ? json({}, 401) : original(input, init))
+  await userEvent.click(await screen.findByRole('button', { name: 'Download PDF' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your session has expired')
+})
+
+it('prevents duplicate PDF requests while a response is pending', async () => {
+  mockObjectUrls()
+  const { fetchMock } = setup('/invoices/inv')
+  let resolve!: (response: Response) => void
+  fetchMock.mockImplementation((input, _init) => String(input).includes('/pdf')
+    ? new Promise<Response>(done => { resolve = done })
+    : Promise.resolve(json(invoice)))
+  const button = await screen.findByRole('button', { name: 'Preview PDF' })
+  await userEvent.click(button)
+  expect(await screen.findByRole('button', { name: 'Preparing preview…' })).toBeDisabled()
+  expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/pdf'))).toHaveLength(1)
+  resolve(new Response('%PDF-test', { headers: { 'Content-Type': 'application/pdf' } }))
+  expect(await screen.findByTitle('Invoice PDF preview')).toBeInTheDocument()
+})
+
+it('cancels a PDF response when the authenticated identity changes', async () => {
+  const { create } = mockObjectUrls()
+  const { fetchMock, rerenderApp } = setup('/invoices/inv')
+  let resolve!: (response: Response) => void
+  const original = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) => String(input).includes('/pdf')
+    ? new Promise<Response>(done => { resolve = done })
+    : original(input, init))
+  await userEvent.click(await screen.findByRole('button', { name: 'Preview PDF' }))
+  auth.userId = 'new-user'
+  invalidateAuthRequests()
+  rerenderApp()
+  resolve(new Response('%PDF-test', { headers: { 'Content-Type': 'application/pdf' } }))
+  await waitFor(() => expect(create).not.toHaveBeenCalled())
+  expect(screen.queryByTitle('Invoice PDF preview')).not.toBeInTheDocument()
+})
+
+it('does not create a blob URL for an open same-origin PDF preview', async () => {
+  const { create, revoke } = mockObjectUrls()
+  const { unmount } = setup('/invoices/inv')
+  await userEvent.click(await screen.findByRole('button', { name: 'Preview PDF' }))
+  await screen.findByTitle('Invoice PDF preview')
+  unmount()
+  expect(create).not.toHaveBeenCalled()
+  expect(revoke).not.toHaveBeenCalled()
 })

@@ -10,3 +10,5 @@ PyJWT
 pytest
 httpx
 tzdata
+reportlab>=4.2,<5.0
+pypdf>=5.0,<7.0

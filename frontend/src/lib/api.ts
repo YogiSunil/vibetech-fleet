@@ -29,7 +29,7 @@ function message(status: number): string {
   return 'The service could not complete your request. Please try again.'
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function authenticatedResponse(path: string, init?: RequestInit) {
   const generation = authGeneration
   const authMutation = path === '/auth/login' || path === '/auth/logout'
   const ensureCurrent = () => {
@@ -55,10 +55,22 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(response.status, message(response.status))
   }
+  return { response, ensureCurrent }
+}
+
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const { response, ensureCurrent } = await authenticatedResponse(path, init)
   if (response.status === 204) return undefined as T
   const body: T = await response.json()
   ensureCurrent()
   return body
+}
+
+export async function requestBlob(path: string, init?: RequestInit): Promise<{ blob: Blob; headers: Headers }> {
+  const { response, ensureCurrent } = await authenticatedResponse(path, init)
+  const blob = await response.blob()
+  ensureCurrent()
+  return { blob, headers: response.headers }
 }
 
 export const api = {

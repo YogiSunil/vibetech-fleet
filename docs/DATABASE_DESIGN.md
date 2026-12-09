@@ -265,12 +265,23 @@ Stores invoices associated with completed freight loads.
 | is_disputed | BOOLEAN | Default false |
 | is_void | BOOLEAN | Default false |
 | notes | TEXT | Nullable |
+| billing_snapshot | JSONB | Nullable; captured party and shipment details |
 | created_at | TIMESTAMPTZ | Required |
 | updated_at | TIMESTAMPTZ | Required |
 
 Business rules:
 
 - Customer information is obtained through the associated load.
+- `billing_snapshot` preserves organization identity, customer billing details,
+  and shipment details for customer-facing invoice documents. It contains no
+  authentication data, operating costs, or payment transactions.
+- New invoices snapshot those details at creation. Migration
+  `9c4d2e8a731b` backfills existing invoices from currently available related
+  records and marks them `migration_current_records`; those reconstructed
+  values are not proof of what appeared on the original invoice.
+- The snapshot is immutable after creation. Permitted current invoice fields
+  and derived payment balances remain authoritative; invoice edits are not
+  retained as a revision history.
 - Due date cannot precede issue date.
 - A load may have multiple invoices.
 - Duplicate billing must be prevented.
@@ -295,6 +306,12 @@ Overdue status:
 An active invoice is overdue when its due date precedes the organization's current local date and its outstanding balance is positive.
 
 Payment status and overdue status are calculated rather than stored.
+
+The authenticated `GET /api/v1/invoices/{id}/pdf` endpoint renders an in-memory
+PDF using the invoice's actual amount and current derived payment balance.
+Partial invoices do not inherit the full load revenue. Inline preview is the
+default; `disposition=attachment` requests a download. The response is
+private/no-store and remains organization-scoped.
 
 ### 4.7 Payments
 

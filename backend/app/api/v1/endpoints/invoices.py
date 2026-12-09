@@ -2,11 +2,12 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app.api.dependencies import AdminAuth, CurrentAuth, DatabaseSession
 from app.schemas.invoice import InvoiceCreate, InvoiceListResponse, InvoiceResponse, InvoiceUpdate
-from app.services.invoice_service import create_invoice, get_invoice, list_invoices, update_invoice, void_invoice
+from app.services.invoice_pdf_service import InvoicePdfContentTooLarge, invoice_pdf_filename, render_invoice_pdf
+from app.services.invoice_service import create_invoice, get_invoice, get_invoice_pdf_data, list_invoices, update_invoice, void_invoice
 
 
 router = APIRouter(prefix="/invoices", tags=["Invoices"])
@@ -42,6 +43,33 @@ def post_invoice(data: InvoiceCreate, auth: CurrentAuth, db: DatabaseSession) ->
 @router.get("/{invoice_id}", response_model=InvoiceResponse)
 def get_invoice_detail(invoice_id: UUID, auth: CurrentAuth, db: DatabaseSession) -> InvoiceResponse:
     return get_invoice(db, auth.organization, invoice_id)
+
+
+@router.get("/{invoice_id}/pdf", response_class=Response)
+def get_invoice_pdf(
+    invoice_id: UUID,
+    auth: CurrentAuth,
+    db: DatabaseSession,
+    disposition: Literal["inline", "attachment"] = "inline",
+) -> Response:
+    invoice, snapshot = get_invoice_pdf_data(db, auth.organization, invoice_id)
+    try:
+        content = render_invoice_pdf(invoice, snapshot)
+    except InvoicePdfContentTooLarge:
+        raise HTTPException(status_code=422, detail="Invoice text is too large to render") from None
+    filename = invoice_pdf_filename(invoice.invoice_number)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{filename}"',
+            "Cache-Control": "private, no-store, max-age=0",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "SAMEORIGIN",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
 
 
 @router.patch("/{invoice_id}", response_model=InvoiceResponse)
