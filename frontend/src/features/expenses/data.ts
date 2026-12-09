@@ -36,5 +36,5 @@ export function useExpenseReferences(identity: string) {
 
 export async function refreshExpenses(client: QueryClient, identity: string) {
   await Promise.all(['expenses', 'expense', 'summary', 'activity', 'performance', 'truck', 'load']
-    .map(key => client.invalidateQueries({ queryKey: [key, identity] })))
+    .map(key => client.invalidateQueries({ queryKey: [key, identity] }, { throwOnError: true })))
 }

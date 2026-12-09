@@ -31,6 +31,10 @@ class ExpenseCreate(BaseModel):
         return (value.strip() or None) if isinstance(value, str) else value
 
 
+class ExpenseCreateRequest(ExpenseCreate):
+    idempotency_key: UUID | None = None
+
+
 class ExpenseUpdate(ExpenseCreate):
     category: ExpenseCategory | None = None
     financial_classification: FinancialClassification | None = None

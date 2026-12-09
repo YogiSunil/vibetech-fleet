@@ -1,8 +1,11 @@
+import hashlib
+import json
 from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.errors import database_operation
@@ -70,17 +73,52 @@ def _validate_attribution(db: Session, organization_id: UUID, truck_id: UUID | N
         raise HTTPException(status_code=409, detail="Truck does not match load assignment")
 
 
+def _expense_hash(user_id: UUID, data: ExpenseCreate) -> str:
+    values = data.model_dump(mode="json")
+    values["amount"] = format(data.amount, ".2f")
+    payload = json.dumps({"actor": str(user_id), "expense": values}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _retry_expense(db: Session, organization_id: UUID, user_id: UUID, key: UUID, digest: str) -> ExpenseResponse | None:
+    existing = db.scalar(select(Expense).where(Expense.organization_id == organization_id, Expense.idempotency_key == key))
+    if existing is None:
+        return None
+    if existing.idempotency_hash != digest:
+        raise HTTPException(status_code=409, detail="Idempotency key already used for a different expense")
+    return get_expense(db, organization_id, user_id, True, existing.id)
+
+
 @database_operation
-def create_expense(db: Session, organization: Organization, user_id: UUID, data: ExpenseCreate) -> ExpenseResponse:
+def create_expense(db: Session, organization: Organization, user_id: UUID, data: ExpenseCreate, idempotency_key: UUID | None = None) -> tuple[ExpenseResponse, bool]:
     try:
+        organization_id = organization.id
+        digest = _expense_hash(user_id, data)
+        if idempotency_key is not None:
+            existing = _retry_expense(db, organization_id, user_id, idempotency_key, digest)
+            if existing is not None:
+                db.rollback()
+                return existing, False
         if data.expense_date > business_date(organization):
             raise HTTPException(status_code=422, detail="Expense date cannot be in the future")
         load = lock_load(db, organization.id, data.load_id) if data.load_id else None
         _validate_attribution(db, organization.id, data.truck_id, load)
-        expense = Expense(organization_id=organization.id, recorded_by=user_id, **data.model_dump())
+        expense = Expense(organization_id=organization_id, recorded_by=user_id,
+                          idempotency_key=idempotency_key, idempotency_hash=digest if idempotency_key is not None else None, **data.model_dump())
         db.add(expense)
-        db.commit()
-        return get_expense(db, organization.id, user_id, True, expense.id)
+        try:
+            db.commit()
+        except IntegrityError as error:
+            db.rollback()
+            constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+            if constraint != "uq_expenses_organization_idempotency" or idempotency_key is None:
+                raise
+            existing = _retry_expense(db, organization_id, user_id, idempotency_key, digest)
+            if existing is None:
+                raise
+            db.rollback()
+            return existing, False
+        return get_expense(db, organization_id, user_id, True, expense.id), True
     except HTTPException:
         db.rollback()
         raise

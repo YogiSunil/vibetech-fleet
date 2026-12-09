@@ -12,6 +12,8 @@ class Expense(Base):
     __tablename__ = "expenses"
     __table_args__ = (
         UniqueConstraint("organization_id", "id", name="uq_expenses_organization_id_id"),
+        UniqueConstraint("organization_id", "idempotency_key", name="uq_expenses_organization_idempotency"),
+        CheckConstraint("(idempotency_key IS NULL) = (idempotency_hash IS NULL)", name="ck_expenses_idempotency_pair"),
         ForeignKeyConstraint(["organization_id", "truck_id"], ["trucks.organization_id", "trucks.id"], name="fk_expenses_truck_tenant", ondelete="RESTRICT"),
         ForeignKeyConstraint(["organization_id", "load_id"], ["loads.organization_id", "loads.id"], name="fk_expenses_load_tenant", ondelete="RESTRICT"),
         ForeignKeyConstraint(["organization_id", "recorded_by"], ["users.organization_id", "users.id"], name="fk_expenses_user_tenant", ondelete="RESTRICT"),
@@ -36,5 +38,7 @@ class Expense(Base):
     description: Mapped[str | None] = mapped_column(Text)
     payment_method: Mapped[str | None] = mapped_column(String(30))
     reference_number: Mapped[str | None] = mapped_column(String(150))
+    idempotency_key: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    idempotency_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

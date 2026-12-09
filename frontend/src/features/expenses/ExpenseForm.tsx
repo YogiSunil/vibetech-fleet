@@ -8,6 +8,7 @@ import { useAuth } from '@/features/auth/auth'
 import { positiveMoney } from '@/features/invoices/data'
 import type { Load, TruckOption } from '@/features/loads/data'
 import { ApiError, getAuthGeneration, request } from '@/lib/api'
+import { expenseAttempts as attempts, withFinancialLock } from '@/lib/financial-lock'
 import { localToday } from '@/lib/format'
 import { categories, classifications, refreshExpenses, type Expense } from './data'
 
@@ -26,15 +27,20 @@ const schema = z.object({
 type Values = z.infer<typeof schema>
 
 export function ExpenseForm({ expense, trucks, loads, onClose, onSaved }: {
-  expense?: Expense; trucks: TruckOption[]; loads: Load[]; onClose: () => void; onSaved: () => void
+  expense?: Expense; trucks: TruckOption[]; loads: Load[]; onClose: () => void; onSaved: (warning?: string) => void
 }) {
   const { session } = useAuth()
   if (!session) throw new Error('Authenticated session required')
   const identity = `${session.organization.id}:${session.user.id}`
+  const marker = `vibetech:pending-expense:${session.organization.id}`
   const client = useQueryClient()
   const busy = useRef(false)
   const [serverError, setServerError] = useState('')
-  const [uncertain, setUncertain] = useState(false)
+  const [uncertain, setUncertain] = useState(() => {
+    try { return !expense && localStorage.getItem(marker) !== null } catch { return !expense }
+  })
+  const [reviewReady, setReviewReady] = useState(false)
+  const [sending, setSending] = useState(false)
   const { register, handleSubmit, control, setError, formState: { errors, dirtyFields, isSubmitting } } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: { category: expense?.category ?? 'diesel', financial_classification: expense?.financial_classification ?? 'operating',
@@ -46,6 +52,54 @@ export function ExpenseForm({ expense, trucks, loads, onClose, onSaved }: {
   const classification = useWatch({ control, name: 'financial_classification' })
   const selectedLoad = loads.find(item => item.id === loadId)
   const assignedTruck = trucks.find(item => item.id === selectedLoad?.truck_id)
+  const sendCreate = async () => {
+    const attempt = attempts.get(marker)
+    if (!attempt || attempt.identity !== identity || attempt.busy) return
+    attempt.busy = true
+    setSending(true); setServerError('')
+    const generation = getAuthGeneration()
+    let committed = false
+    try {
+      await request<Expense>('/expenses', { method: 'POST', body: attempt.body })
+      if (generation !== getAuthGeneration()) { attempt.uncertain = true; return }
+      committed = true
+    } catch (error) {
+      if (generation !== getAuthGeneration()) { attempt.uncertain = true; return }
+      if (!attempt.uncertain && error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) {
+        try { localStorage.removeItem(marker); attempts.delete(marker); setUncertain(false) }
+        catch { setUncertain(true); setServerError('Unable to clear the expense safety marker. Reconcile before continuing.'); return }
+        setServerError(error.status === 409 ? 'The truck and load assignment conflict or changed. Refresh and check the attribution.' : error.message)
+      } else {
+        attempt.uncertain = true
+        setUncertain(true)
+        setServerError('The expense outcome is uncertain. Retry the same expense or reconcile before recording another.')
+      }
+    } finally { attempt.busy = false; setSending(false) }
+    if (!committed) return
+    attempts.delete(marker)
+    let warning = ''
+    try { localStorage.removeItem(marker) }
+    catch { warning = 'Expense recorded, but the safety marker could not be cleared. Reconcile before another expense.' }
+    try { await refreshExpenses(client, identity) }
+    catch { warning += `${warning ? ' ' : ''}Expense recorded, but the display could not be refreshed. Reload or retry the refresh; do not record it again.` }
+    if (generation === getAuthGeneration()) onSaved(warning || undefined)
+  }
+  const refreshForReview = async () => {
+    try { await client.refetchQueries({ queryKey: ['expenses', identity] }, { throwOnError: true }); setReviewReady(true) }
+    catch { setServerError('Unable to refresh expense records. Please try again.') }
+  }
+  const reconcile = async () => {
+    try {
+      const acquired = await withFinancialLock(marker, async () => {
+        await client.refetchQueries({ queryKey: ['expenses', identity] }, { throwOnError: true })
+        if (!window.confirm('Have you reviewed the expense list and external records and confirmed it is safe to continue?')) return true
+        localStorage.removeItem(marker); attempts.delete(marker); setUncertain(false); setReviewReady(false); setServerError('')
+        return true
+      })
+      if (!acquired) setServerError('Another tab is processing an expense. Wait before reconciling.')
+    }
+    catch { setServerError('Unable to refresh records or clear the expense safety marker. Please try again.') }
+  }
   const submit = async (values: Values) => {
     if (busy.current || uncertain) return
     setServerError('')
@@ -71,27 +125,45 @@ export function ExpenseForm({ expense, trucks, loads, onClose, onSaved }: {
     const generation = getAuthGeneration()
     busy.current = true
     try {
-      await request<Expense>(expense ? `/expenses/${expense.id}` : '/expenses', {
-        method: expense ? 'PATCH' : 'POST', body: JSON.stringify(body),
-      })
+      if (!expense) {
+        const acquired = await withFinancialLock(marker, async () => {
+          if (generation !== getAuthGeneration()) return
+          if (localStorage.getItem(marker) !== null) { setUncertain(true); return }
+          localStorage.setItem(marker, 'pending')
+          attempts.set(marker, { identity, body: JSON.stringify({ ...body, idempotency_key: crypto.randomUUID() }), busy: false, uncertain: false })
+          await sendCreate()
+          return true
+        })
+        if (!acquired && generation === getAuthGeneration()) {
+          setUncertain(true)
+          setServerError('Another tab is processing an expense. Wait before reconciling.')
+        }
+        return
+      }
+      await request<Expense>(`/expenses/${expense.id}`, { method: 'PATCH', body: JSON.stringify(body) })
       if (generation !== getAuthGeneration()) return
+      let warning = ''
       try { await refreshExpenses(client, identity) }
-      catch { setServerError('The outcome is uncertain and the list could not be refreshed. Reconnect and review expenses before submitting another.') }
-      if (generation === getAuthGeneration()) onSaved()
+      catch { warning = 'Expense updated, but the display could not be refreshed. Reload or retry the refresh.' }
+      if (generation === getAuthGeneration()) onSaved(warning || undefined)
     } catch (error) {
       if (generation !== getAuthGeneration()) return
-      if (!expense && (!(error instanceof ApiError) || error.status === 0 || error.status >= 500)) {
-        setUncertain(true)
-        setServerError('The outcome is uncertain. Close this form and review the expense list before submitting another expense.')
-        await refreshExpenses(client, identity)
-      } else setServerError(error instanceof ApiError && error.status === 409
+      if (!expense) { setUncertain(true); setServerError('Expense safety coordination is unavailable. Reconcile before continuing.'); return }
+      setServerError(error instanceof ApiError && error.status === 409
         ? 'The truck and load assignment conflict or changed. Refresh and check the attribution.'
         : error instanceof ApiError ? error.message : 'Unable to save expense.')
     } finally { busy.current = false }
   }
   return <section className="panel management-form"><h2>{expense ? 'Edit expense' : 'Add expense'}</h2>
     <p className="muted">Operating expenses are separate from financing principal, capital expenditure and other cash outflows. Record known loan principal and interest separately.</p>
-    <form onSubmit={event => void handleSubmit(submit)(event)} noValidate><fieldset className="management-fields" disabled={isSubmitting || uncertain}>
+    {uncertain && <div role="alert"><p>An expense outcome is uncertain. Review records before recording another expense.</p>
+      {attempts.get(marker)?.identity === identity && <Button type="button" disabled={sending} onClick={() => void withFinancialLock(marker, async () => { await sendCreate(); return true }).then(acquired => {
+        if (!acquired) setServerError('Another tab is processing an expense. Please wait.')
+      }).catch(() => setServerError('Expense safety coordination is unavailable.'))}>Retry the same expense</Button>}
+      <Button type="button" variant="outline" disabled={sending} onClick={() => void refreshForReview()}>Refresh expenses for review</Button>
+      {reviewReady && <Button type="button" variant="outline" disabled={sending} onClick={() => void reconcile()}>Confirm reconciliation</Button>}
+    </div>}
+    <form onSubmit={event => void handleSubmit(submit)(event)} noValidate><fieldset className="management-fields" disabled={isSubmitting || uncertain || sending}>
       <label>Category<select {...register('category')}>{categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       <label>Financial classification<select {...register('financial_classification')}>{classifications.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       <div>{{
@@ -115,7 +187,7 @@ export function ExpenseForm({ expense, trucks, loads, onClose, onSaved }: {
       <label>Reference number<input {...register('reference_number')} />{errors.reference_number && <span role="alert" className="field-error">{errors.reference_number.message}</span>}</label>
       <label>Description<textarea {...register('description')} />{errors.description && <span role="alert" className="field-error">{errors.description.message}</span>}</label>
     </fieldset>{serverError && <p role="alert" className="field-error">{serverError}</p>}
-      <div className="management-actions"><Button type="submit" disabled={isSubmitting || uncertain}>{isSubmitting ? 'Saving...' : 'Save expense'}</Button><Button type="button" variant="outline" disabled={isSubmitting} onClick={onClose}>Cancel</Button></div>
+      <div className="management-actions"><Button type="submit" disabled={isSubmitting || uncertain || sending}>{isSubmitting || sending ? 'Saving...' : 'Save expense'}</Button><Button type="button" variant="outline" disabled={isSubmitting || sending} onClick={onClose}>Cancel</Button></div>
     </form>
   </section>
 }

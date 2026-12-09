@@ -23,7 +23,7 @@ const schema = z.object({
 type Values = z.infer<typeof schema>
 
 export function InvoiceForm({ invoice, initialLoad, onCancel, onSaved }: {
-  invoice?: Invoice; initialLoad?: string; onCancel: () => void; onSaved: (invoice: Invoice) => void
+  invoice?: Invoice; initialLoad?: string; onCancel: () => void; onSaved: (invoice: Invoice, refreshFailed: boolean) => void
 }) {
   const { session } = useAuth()
   if (!session) throw new Error('Authenticated session required')
@@ -63,8 +63,10 @@ export function InvoiceForm({ invoice, initialLoad, onCancel, onSaved }: {
         method: invoice ? 'PATCH' : 'POST', body: JSON.stringify(body),
       })
       if (generation !== getAuthGeneration()) return
-      await refreshFinancial(client, identity)
-      if (generation === getAuthGeneration()) onSaved(saved)
+      let refreshFailed = false
+      try { await refreshFinancial(client, identity) }
+      catch { refreshFailed = true }
+      if (generation === getAuthGeneration()) onSaved(saved, refreshFailed)
     } catch (error) {
       if (generation !== getAuthGeneration()) return
       setServerError(error instanceof ApiError && error.status === 409

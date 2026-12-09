@@ -6,10 +6,10 @@ import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/auth'
 import { ApiError, getAuthGeneration, request } from '@/lib/api'
+import { paymentAttempts as attempts, withFinancialLock } from '@/lib/financial-lock'
 import { localToday, money } from '@/lib/format'
 import { paymentMarker, positiveMoney, refreshFinancial, type Invoice, type Payment } from './data'
 
-const attempts = new Map<string, { body: string; busy: boolean; identity: string; uncertain: boolean }>()
 const schema = z.object({
   amount: z.string().refine(positiveMoney, 'Enter a positive amount with at most two decimal places.'),
   payment_date: z.string().min(1, 'Enter a payment date.'),
@@ -18,7 +18,7 @@ const schema = z.object({
 })
 type Values = z.infer<typeof schema>
 
-export function PaymentForm({ invoice, onClose, onSaved }: { invoice: Invoice; onClose: () => void; onSaved: () => void }) {
+export function PaymentForm({ invoice, onClose, onSaved }: { invoice: Invoice; onClose: () => void; onSaved: (warning?: string) => void }) {
   const { session } = useAuth()
   if (!session) throw new Error('Authenticated session required')
   const identity = `${session.organization.id}:${session.user.id}`
@@ -43,13 +43,11 @@ export function PaymentForm({ invoice, onClose, onSaved }: { invoice: Invoice; o
     savedAttempt.busy = true
     setError(''); setRevision(value => value + 1)
     const generation = getAuthGeneration()
+    let committed = false
     try {
       await request<Payment>(`/invoices/${invoice.id}/payments`, { method: 'POST', body })
       if (generation !== getAuthGeneration()) { savedAttempt.uncertain = true; return }
-      localStorage.removeItem(marker)
-      attempts.delete(marker)
-      await refreshFinancial(client, identity)
-      if (generation === getAuthGeneration()) onSaved()
+      committed = true
     } catch (failure) {
       if (generation !== getAuthGeneration()) { savedAttempt.uncertain = true; return }
       if (!savedAttempt.uncertain && failure instanceof ApiError && failure.status >= 400 && failure.status < 500 && failure.status !== 408) {
@@ -68,18 +66,35 @@ export function PaymentForm({ invoice, onClose, onSaved }: { invoice: Invoice; o
       savedAttempt.busy = false
       setRevision(value => value + 1)
     }
+    if (!committed) return
+    attempts.delete(marker)
+    let warning = ''
+    try { localStorage.removeItem(marker) }
+    catch { warning = 'Payment recorded, but the safety marker could not be cleared. Reconcile before another payment.' }
+    try { await refreshFinancial(client, identity) }
+    catch { warning += `${warning ? ' ' : ''}Payment recorded, but the display could not be refreshed. Reload or retry the refresh; do not record it again.` }
+    if (generation === getAuthGeneration()) onSaved(warning || undefined)
   }
   const submit = async (values: Values) => {
     if (attempts.has(marker)) return
     if (values.payment_date > localToday(session.organization.timezone)) { setError('Payment date cannot be in the future.'); return }
     const body = JSON.stringify({ ...values, transaction_reference: values.transaction_reference.trim() || null,
       notes: values.notes.trim() || null, idempotency_key: crypto.randomUUID() })
+    const generation = getAuthGeneration()
     try {
-      if (localStorage.getItem(marker) !== null) { setRevision(value => value + 1); return }
-      localStorage.setItem(marker, 'pending')
-    } catch { setError('Payment safety storage is unavailable. No payment was submitted.'); return }
-    attempts.set(marker, { body, busy: false, identity, uncertain: false })
-    await send(body)
+      const acquired = await withFinancialLock(marker, async () => {
+        if (generation !== getAuthGeneration() || attempts.has(marker)) return
+        if (localStorage.getItem(marker) !== null) { setRevision(value => value + 1); return }
+        localStorage.setItem(marker, 'pending')
+        attempts.set(marker, { body, busy: false, identity, uncertain: false })
+        await send(body)
+        return true
+      })
+      if (!acquired && generation === getAuthGeneration()) {
+        setRevision(value => value + 1)
+        setError('Another tab is processing this payment. Please wait.')
+      }
+    } catch { setError('Payment safety coordination is unavailable. Reconcile before continuing.'); }
   }
   const refreshForReview = async () => {
     setError('')
@@ -91,24 +106,34 @@ export function PaymentForm({ invoice, onClose, onSaved }: { invoice: Invoice; o
       setReviewReady(true)
     } catch { setError('Unable to refresh payment records. Please try again.') }
   }
-  const reconcile = () => {
+  const reconcile = async () => {
     try {
-      if (!window.confirm('Have you reviewed the complete payment history, invoice balance and external payment records, and confirmed it is safe to continue?')) return
-      localStorage.removeItem(marker)
-      attempts.delete(marker)
-      setRevision(value => value + 1)
-      setReviewReady(false)
-    } catch { setError('Unable to clear the payment safety marker. Please try again.') }
+      const acquired = await withFinancialLock(marker, async () => {
+        await Promise.all([
+          client.refetchQueries({ queryKey: ['invoice', identity, invoice.id] }, { throwOnError: true }),
+          client.refetchQueries({ queryKey: ['payments', identity, invoice.id] }, { throwOnError: true }),
+        ])
+        if (!window.confirm('Have you reviewed the complete payment history, invoice balance and external payment records, and confirmed it is safe to continue?')) return true
+        localStorage.removeItem(marker)
+        attempts.delete(marker)
+        setRevision(value => value + 1)
+        setReviewReady(false)
+        return true
+      })
+      if (!acquired) setError('Another tab is processing this payment. Wait before reconciling.')
+    } catch { setError('Unable to refresh records or clear the payment safety marker. Please try again.') }
   }
   void revision
   return <section className="panel management-form"><h2>Record payment</h2>
     <p>Outstanding balance: {money(invoice.outstanding_balance, invoice.currency)}. This records money received outside VibeTech Fleet.</p>
     {!storageAvailable ? <p role="alert">Payment safety storage is unavailable. No payment can be submitted.</p> :
       marked ? <div><p role="alert">A payment outcome is uncertain. Do not record a different payment until it is reconciled.</p>
-        {attempt && <Button disabled={attempt.busy} onClick={() => void send(attempt.body)}>Retry the same payment</Button>}
-        {!attempt && <p>The original request cannot be retried after a page refresh. Review payment history and external records before continuing.</p>}
+        {attempt && <Button disabled={attempt.busy} onClick={() => void withFinancialLock(marker, async () => { await send(attempt.body); return true }).then(acquired => {
+          if (!acquired) setError('Another tab is processing this payment. Please wait.')
+        }).catch(() => setError('Payment safety coordination is unavailable.'))}>Retry the same payment</Button>}
+        {!attempt && <p>The original request cannot be retried after a page refresh or session change. Review payment history and external records before continuing.</p>}
         <Button variant="outline" disabled={!!storedAttempt?.busy} onClick={() => void refreshForReview()}>Refresh payment history for review</Button>
-        {reviewReady && <Button variant="outline" disabled={!!storedAttempt?.busy} onClick={reconcile}>Confirm reconciliation</Button>}
+        {reviewReady && <Button variant="outline" disabled={!!storedAttempt?.busy} onClick={() => void reconcile()}>Confirm reconciliation</Button>}
       </div> : <form onSubmit={handleSubmit(submit)} noValidate><fieldset className="management-fields" disabled={isSubmitting}>
         <label>Payment amount *<input inputMode="decimal" {...register('amount')} />{errors.amount && <span role="alert" className="field-error">{errors.amount.message}</span>}</label>
         <label>Payment date *<input type="date" {...register('payment_date')} />{errors.payment_date && <span role="alert" className="field-error">{errors.payment_date.message}</span>}</label>

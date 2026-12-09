@@ -8,6 +8,7 @@ export function getAuthGeneration() {
 
 export function invalidateAuthRequests() {
   authGeneration += 1
+  window.dispatchEvent(new Event('fleet:auth-generation'))
 }
 
 export class ApiError extends Error {

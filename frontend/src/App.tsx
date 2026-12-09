@@ -4,17 +4,20 @@ import { Shell, Placeholder } from '@/components/layout/Shell'
 import { LoadingSkeleton } from '@/components/shared/States'
 import { Button } from '@/components/ui/button'
 import { Login } from '@/features/auth/Login'
-import { Customers } from '@/features/customers/Customers'
-import { Fleet, TruckDetail } from '@/features/fleet/Fleet'
-import { Loads, LoadDetail } from '@/features/loads/Loads'
-import { Invoices, InvoiceDetail } from '@/features/invoices/Invoices'
-import { Expenses } from '@/features/expenses/Expenses'
-import { RateCalculator } from '@/features/rate-calculator/RateCalculator'
-import { Settings } from '@/features/settings/Settings'
-import { Team } from '@/features/settings/Team'
 import { useAuth } from '@/features/auth/auth'
 
 const Dashboard = lazy(() => import('@/features/dashboard/Dashboard').then(module => ({ default: module.Dashboard })))
+const Customers = lazy(() => import('@/features/customers/Customers').then(module => ({ default: module.Customers })))
+const Fleet = lazy(() => import('@/features/fleet/Fleet').then(module => ({ default: module.Fleet })))
+const TruckDetail = lazy(() => import('@/features/fleet/Fleet').then(module => ({ default: module.TruckDetail })))
+const Loads = lazy(() => import('@/features/loads/Loads').then(module => ({ default: module.Loads })))
+const LoadDetail = lazy(() => import('@/features/loads/Loads').then(module => ({ default: module.LoadDetail })))
+const Invoices = lazy(() => import('@/features/invoices/Invoices').then(module => ({ default: module.Invoices })))
+const InvoiceDetail = lazy(() => import('@/features/invoices/Invoices').then(module => ({ default: module.InvoiceDetail })))
+const Expenses = lazy(() => import('@/features/expenses/Expenses').then(module => ({ default: module.Expenses })))
+const RateCalculator = lazy(() => import('@/features/rate-calculator/RateCalculator').then(module => ({ default: module.RateCalculator })))
+const Settings = lazy(() => import('@/features/settings/Settings').then(module => ({ default: module.Settings })))
+const Team = lazy(() => import('@/features/settings/Team').then(module => ({ default: module.Team })))
 
 function ProtectedRoute() {
   const auth = useAuth()
@@ -30,7 +33,7 @@ function AdminOnly({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  return <Routes>
+  return <Suspense fallback={<LoadingSkeleton label="Loading page" />}><Routes>
     <Route path="/login" element={<Login />} />
     <Route element={<ProtectedRoute />}>
       <Route index element={<Navigate to="/dashboard" replace />} />
@@ -48,5 +51,5 @@ export default function App() {
       <Route path="/settings/users" element={<AdminOnly><Team /></AdminOnly>} />
       <Route path="*" element={<Placeholder title="Page not found" />} />
     </Route>
-  </Routes>
+  </Routes></Suspense>
 }

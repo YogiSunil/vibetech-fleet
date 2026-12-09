@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ErrorState, LoadingSkeleton, StatusBadge } from '@/components/shared/States'
 import { useAuth } from '@/features/auth/auth'
@@ -42,7 +42,7 @@ export function Invoices() {
   const loads = useQuery({ queryKey: ['loads', identity, 'invoice-filters'], queryFn: ({ signal }) => allPages<Load>('/loads', signal), retry: false })
   return <div className="page"><div className="page-heading"><div><span className="eyebrow">FINANCIAL</span><h1>Invoices</h1><p className="muted">Track invoices, payments and receivables.</p></div>
     <Button onClick={() => setCreating(true)}>Create invoice</Button></div>
-    {creating && <InvoiceForm initialLoad={searchParams.get('load') ?? undefined} onCancel={() => setCreating(false)} onSaved={item => navigate(`/invoices/${item.id}`)} />}
+    {creating && <InvoiceForm initialLoad={searchParams.get('load') ?? undefined} onCancel={() => setCreating(false)} onSaved={(item, refreshFailed) => navigate(`/invoices/${item.id}`, { state: { refreshFailed } })} />}
     <section className="panel" aria-label="Invoice list"><div className="management-toolbar">
       <label>Search<input value={search} maxLength={100} onChange={event => { setSearch(event.target.value); setOffset(0) }} /></label>
       <label>Payment status<select value={status} onChange={event => { setStatus(event.target.value); setOffset(0) }}><option value="">All statuses</option><option value="unpaid">Unpaid</option><option value="partially_paid">Partially paid</option><option value="paid">Paid</option></select></label>
@@ -75,6 +75,7 @@ function Display({ label, value }: { label: string; value: string }) {
 
 export function InvoiceDetail() {
   const { id = '' } = useParams()
+  const location = useLocation()
   const { session } = useAuth()
   if (!session) throw new Error('Authenticated session required')
   const identity = `${session.organization.id}:${session.user.id}`
@@ -85,7 +86,8 @@ export function InvoiceDetail() {
   const [paying, setPaying] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(() => location.state?.refreshFailed === true
+    ? 'Invoice saved, but the display could not be refreshed. Reload or retry the refresh; do not create it again.' : '')
   const query = useQuery({ queryKey: ['invoice', identity, id], queryFn: ({ signal }) => request<Invoice>(`/invoices/${id}`, { signal }), retry: false })
   const payments = useQuery({ queryKey: ['payments', identity, id, offset], queryFn: ({ signal }) => request<Page<Payment>>(`/invoices/${id}/payments?limit=20&offset=${offset}`, { signal }), retry: false })
   const voidInvoice = async () => {
@@ -95,8 +97,10 @@ export function InvoiceDetail() {
     try {
       await request<Invoice>(`/invoices/${id}/void`, { method: 'POST' })
       if (generation !== getAuthGeneration()) return
-      await refreshFinancial(client, identity)
-      if (generation === getAuthGeneration()) setNotice('Invoice voided.')
+      let refreshFailed = false
+      try { await refreshFinancial(client, identity) }
+      catch { refreshFailed = true }
+      if (generation === getAuthGeneration()) setNotice(refreshFailed ? 'Invoice voided, but the display could not be refreshed. Reload or retry the refresh.' : 'Invoice voided.')
     } catch (failure) {
       if (generation === getAuthGeneration()) setError(failure instanceof ApiError && failure.status === 409
         ? 'This invoice cannot be voided because it has payments or its state changed.' : failure instanceof ApiError ? failure.message : 'Unable to void invoice.')
@@ -113,8 +117,8 @@ export function InvoiceDetail() {
         !item.is_void && item.payment_status !== 'paid' && <Button onClick={() => setPaying(true)}>Record payment</Button>)}
       {!item.is_void && !hasPayments && !paymentUncertain && <Button variant="outline" disabled={pending || paying} onClick={() => void voidInvoice()}>Void invoice</Button>}</div>}</div>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="field-error">{error}</p>}
-    {editing && <InvoiceForm invoice={item} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); setNotice('Invoice updated.') }} />}
-    {paying && admin && <PaymentForm invoice={item} onClose={() => setPaying(false)} onSaved={() => { setPaying(false); setNotice('Payment recorded.') }} />}
+    {editing && <InvoiceForm invoice={item} onCancel={() => setEditing(false)} onSaved={(_, refreshFailed) => { setEditing(false); setNotice(refreshFailed ? 'Invoice updated, but the display could not be refreshed. Reload or retry the refresh.' : 'Invoice updated.') }} />}
+    {paying && admin && <PaymentForm invoice={item} onClose={() => setPaying(false)} onSaved={warning => { setPaying(false); setNotice(warning ?? 'Payment recorded.') }} />}
     <div className="fleet-details"><section className="panel detail-section"><h2>Invoice overview</h2><dl>
       <Display label="Customer" value={item.customer_name} /><Display label="Load" value={item.load_number} /><Display label="Issue date" value={item.issue_date} /><Display label="Due date" value={item.due_date} />
       <Display label="Currency" value={item.currency} /><Display label="Payment status" value={item.payment_status.replaceAll('_', ' ')} /><Display label="Overdue" value={item.is_overdue ? 'Yes' : 'No'} />

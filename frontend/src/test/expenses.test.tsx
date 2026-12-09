@@ -39,7 +39,7 @@ function setup(many = false) {
   render(<QueryClientProvider client={client}><MemoryRouter><Expenses /></MemoryRouter></QueryClientProvider>)
   return { calls, fetchMock, invalidation }
 }
-afterEach(() => { auth.role = 'admin'; vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { localStorage.clear(); invalidateAuthRequests(); auth.role = 'admin'; Reflect.deleteProperty(navigator, 'locks'); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 async function openForm() {
   await userEvent.click(await screen.findByRole('button', { name: 'Add expense' }))
@@ -63,9 +63,9 @@ it('creates a company-level financing expense with a decimal string', async () =
   await waitFor(() => expect(calls.some(call => call.init?.method === 'POST')).toBe(true))
   const body = JSON.parse(String(calls.find(call => call.init?.method === 'POST')?.init?.body))
   expect(body).toMatchObject({ amount: '12.30', truck_id: null, load_id: null, financial_classification: 'financing_principal' })
-  await waitFor(() => expect(invalidation).toHaveBeenCalledWith({ queryKey: ['summary', 'org:user'] }))
-  expect(invalidation).toHaveBeenCalledWith({ queryKey: ['activity', 'org:user'] })
-  expect(invalidation).toHaveBeenCalledWith({ queryKey: ['performance', 'org:user'] })
+  await waitFor(() => expect(invalidation).toHaveBeenCalledWith({ queryKey: ['summary', 'org:user'] }, { throwOnError: true }))
+  expect(invalidation).toHaveBeenCalledWith({ queryKey: ['activity', 'org:user'] }, { throwOnError: true })
+  expect(invalidation).toHaveBeenCalledWith({ queryKey: ['performance', 'org:user'] }, { throwOnError: true })
 })
 it('supports load-only attribution and explains its assigned truck', async () => {
   const { calls } = setup()
@@ -148,8 +148,60 @@ it('blocks repeat creation after an uncertain network failure', async () => {
   await openForm()
   await userEvent.type(screen.getByLabelText(/Amount/), '10')
   await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
-  expect(await screen.findByText(/outcome is uncertain/)).toBeInTheDocument()
+  expect((await screen.findAllByText(/outcome is uncertain/)).length).toBeGreaterThan(0)
   expect(screen.getByRole('button', { name: 'Save expense' })).toBeDisabled()
+})
+it('does not submit an expense while another tab holds its lock', async () => {
+  const requestLock = vi.fn(async (_key: string, _options: { ifAvailable: boolean }, callback: (lock: null) => unknown) => callback(null))
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: requestLock } })
+  const { calls } = setup()
+  await openForm()
+  await userEvent.type(screen.getByLabelText(/Amount/), '10')
+  await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+  expect(await screen.findByText('Another tab is processing an expense. Wait before reconciling.')).toBeInTheDocument()
+  expect(requestLock).toHaveBeenCalledWith('vibetech:pending-expense:org', { ifAvailable: true }, expect.any(Function))
+  expect(calls.some(call => call.init?.method === 'POST')).toBe(false)
+})
+it('retries an uncertain expense with the original idempotency key and payload', async () => {
+  const { fetchMock } = setup()
+  const original = fetchMock.getMockImplementation()!
+  const bodies: string[] = []
+  fetchMock.mockImplementation(async (input, init) => {
+    if (init?.method === 'POST') {
+      bodies.push(String(init.body))
+      if (bodies.length === 1) throw new Error('connection lost')
+      return json(expense)
+    }
+    return original(input, init)
+  })
+  await openForm()
+  await userEvent.type(screen.getByLabelText(/Amount/), '10')
+  await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Retry the same expense' }))
+  expect(await screen.findByText('Expense recorded.')).toBeInTheDocument()
+  expect(bodies).toHaveLength(2)
+  expect(bodies[1]).toBe(bodies[0])
+  expect(JSON.parse(bodies[0]).idempotency_key).toMatch(/^[a-f0-9-]{36}$/)
+})
+it('distinguishes a saved expense from a failed refresh', async () => {
+  const { invalidation } = setup()
+  invalidation.mockRejectedValueOnce(new Error('refresh failed'))
+  await openForm()
+  await userEvent.type(screen.getByLabelText(/Amount/), '10')
+  await userEvent.click(screen.getByRole('button', { name: 'Save expense' }))
+  expect(await screen.findByText(/Expense recorded, but the display could not be refreshed/)).toBeInTheDocument()
+  expect(localStorage.getItem('vibetech:pending-expense:org')).toBeNull()
+})
+it('requires reconciliation if the expense marker survives a refresh', async () => {
+  localStorage.setItem('vibetech:pending-expense:org', 'pending')
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  setup()
+  await openForm()
+  expect(screen.getByRole('button', { name: 'Save expense' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Retry the same expense' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh expenses for review' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Confirm reconciliation' }))
+  expect(screen.getByRole('button', { name: 'Save expense' })).toBeEnabled()
 })
 it('prevents duplicate submissions', async () => {
   const { fetchMock } = setup()

@@ -26,7 +26,7 @@ export async function allPages<T>(path: string, signal: AbortSignal): Promise<T[
 
 export async function refreshFinancial(client: QueryClient, identity: string) {
   await Promise.all(['invoices', 'invoice', 'payments', 'load', 'loads', 'summary', 'receivables', 'activity']
-    .map(key => client.invalidateQueries({ queryKey: [key, identity] })))
+    .map(key => client.invalidateQueries({ queryKey: [key, identity] }, { throwOnError: true })))
 }
 
 export const positiveMoney = (value: string) => {

@@ -38,7 +38,7 @@ function setup(path = '/invoices', record = invoice) {
   </Routes></MemoryRouter></QueryClientProvider>)
   return { calls, fetchMock, invalidation }
 }
-afterEach(() => { localStorage.clear(); auth.role = 'admin'; vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { localStorage.clear(); auth.role = 'admin'; Reflect.deleteProperty(navigator, 'locks'); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 it('lists invoices with filters and paginated requests', async () => {
   const { calls } = setup()
@@ -59,7 +59,7 @@ it('creates a partial invoice using a delivered load and string amount', async (
   await waitFor(() => expect(calls.some(call => call.init?.method === 'POST')).toBe(true))
   const body = JSON.parse(String(calls.find(call => call.init?.method === 'POST')?.init?.body))
   expect(body).toMatchObject({ load_id: 'load', amount: '40.25', currency: 'USD' })
-  await waitFor(() => expect(invalidation).toHaveBeenCalledWith({ queryKey: ['receivables', 'org:user'] }))
+  await waitFor(() => expect(invalidation).toHaveBeenCalledWith({ queryKey: ['receivables', 'org:user'] }, { throwOnError: true }))
 })
 it('restricts employee actions while allowing invoice creation', async () => {
   auth.role = 'employee'; setup('/invoices/inv')
@@ -80,7 +80,7 @@ it('confirms voiding and invalidates invoice and dashboard data', async () => {
   const { calls, invalidation } = setup('/invoices/inv')
   await userEvent.click(await screen.findByRole('button', { name: 'Void invoice' }))
   await waitFor(() => expect(calls.some(call => call.url.endsWith('/void') && call.init?.method === 'POST')).toBe(true))
-  await waitFor(() => expect(invalidation).toHaveBeenCalledWith({ queryKey: ['invoices', 'org:user'] }))
+  await waitFor(() => expect(invalidation).toHaveBeenCalledWith({ queryKey: ['invoices', 'org:user'] }, { throwOnError: true }))
 })
 it('shows a billing conflict rather than treating it as success', async () => {
   const { fetchMock } = setup()
@@ -126,7 +126,7 @@ it('retries an uncertain payment with the exact original payload and key', async
   expect(bodies[1]).toBe(bodies[0])
   expect(JSON.parse(bodies[0]).idempotency_key).toMatch(/^[a-f0-9-]{36}$/)
   expect(calls.filter(call => call.init?.method === 'POST')).toHaveLength(0)
-  await waitFor(() => expect(invalidation).toHaveBeenCalledWith({ queryKey: ['summary', 'org:user'] }))
+  await waitFor(() => expect(invalidation).toHaveBeenCalledWith({ queryKey: ['summary', 'org:user'] }, { throwOnError: true }))
 })
 it('blocks duplicate submissions while a payment request is pending', async () => {
   const { fetchMock } = setup('/invoices/inv')
@@ -146,6 +146,26 @@ it('blocks duplicate submissions while a payment request is pending', async () =
   expect(count).toBe(1)
   resolve(json({ id: 'payment' }))
   expect(await screen.findByText('Payment recorded.')).toBeInTheDocument()
+})
+it('does not submit a payment while another tab holds its lock', async () => {
+  const requestLock = vi.fn(async (_key: string, _options: { ifAvailable: boolean }, callback: (lock: null) => unknown) => callback(null))
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: requestLock } })
+  const { calls } = setup('/invoices/inv')
+  await userEvent.click(await screen.findByRole('button', { name: 'Record payment' }))
+  await userEvent.type(screen.getByLabelText(/Payment amount/), '20')
+  await userEvent.click(screen.getByRole('button', { name: 'Record payment' }))
+  expect(await screen.findByText('Another tab is processing this payment. Please wait.')).toBeInTheDocument()
+  expect(requestLock).toHaveBeenCalledWith('vibetech:pending-payment:org:inv', { ifAvailable: true }, expect.any(Function))
+  expect(calls.some(call => call.init?.method === 'POST')).toBe(false)
+})
+it('reports a committed payment separately from a failed refresh', async () => {
+  const { invalidation } = setup('/invoices/inv')
+  invalidation.mockRejectedValueOnce(new Error('refresh failed'))
+  await userEvent.click(await screen.findByRole('button', { name: 'Record payment' }))
+  await userEvent.type(screen.getByLabelText(/Payment amount/), '20')
+  await userEvent.click(screen.getByRole('button', { name: 'Record payment' }))
+  expect(await screen.findByText(/Payment recorded, but the display could not be refreshed/)).toBeInTheDocument()
+  expect(localStorage.getItem('vibetech:pending-payment:org:inv')).toBeNull()
 })
 it('rejects future payment dates without submitting', async () => {
   const { calls } = setup('/invoices/inv')
@@ -180,11 +200,8 @@ it('ignores a payment response after an authentication change', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Record payment' }))
   invalidateAuthRequests()
   resolve(json({ id: 'payment' }))
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Retry the same payment' })).toBeEnabled())
-  fetchMock.mockImplementation(async (input, init) => String(input).endsWith('/payments') && init?.method === 'POST'
-    ? json({}, 409) : original(input, init))
-  await userEvent.click(screen.getByRole('button', { name: 'Retry the same payment' }))
-  expect(await screen.findByText(/earlier outcome is still uncertain/)).toBeInTheDocument()
+  expect(await screen.findByText(/cannot be retried after a page refresh/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Retry the same payment' })).not.toBeInTheDocument()
   expect(localStorage.getItem('vibetech:pending-payment:org:inv')).toBe('pending')
   expect(invalidation).not.toHaveBeenCalled()
 })

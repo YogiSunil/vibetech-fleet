@@ -2,10 +2,10 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app.api.dependencies import AdminAuth, CurrentAuth, DatabaseSession
-from app.schemas.expense import ExpenseCategory, ExpenseCreate, ExpenseListResponse, ExpenseResponse, ExpenseUpdate, FinancialClassification
+from app.schemas.expense import ExpenseCategory, ExpenseCreate, ExpenseCreateRequest, ExpenseListResponse, ExpenseResponse, ExpenseUpdate, FinancialClassification
 from app.services.expense_service import create_expense, get_expense, list_expenses, update_expense
 
 
@@ -36,8 +36,12 @@ def get_expenses(
 
 
 @router.post("", response_model=ExpenseResponse, status_code=status.HTTP_201_CREATED)
-def post_expense(data: ExpenseCreate, auth: CurrentAuth, db: DatabaseSession) -> ExpenseResponse:
-    return create_expense(db, auth.organization, auth.user.id, data)
+def post_expense(data: ExpenseCreateRequest, response: Response, auth: CurrentAuth, db: DatabaseSession) -> ExpenseResponse:
+    payload = ExpenseCreate.model_validate(data.model_dump(exclude={"idempotency_key"}))
+    result, created = create_expense(db, auth.organization, auth.user.id, payload, data.idempotency_key)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return result
 
 
 @router.get("/{expense_id}", response_model=ExpenseResponse)

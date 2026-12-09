@@ -153,6 +153,24 @@ it contains no payment payload or credentials. Clearing browser storage or
 using another browser or device removes this warning, so reconcile independently
 before recording a replacement payment.
 
+Expense creation also accepts an optional organization-scoped
+`idempotency_key`. The current frontend supplies one; equivalent retries return
+the existing expense and conflicting reuse returns 409. Legacy clients may
+omit the key and do not receive this protection. A retry after an edit returns
+the current expense record. Expense recovery uses the same browser-local
+marker and explicit reconciliation policy as payments. The original request
+payload is held only in memory and is lost on reload or identity change.
+Where available, Web Locks prevent simultaneous submissions in cooperating
+tabs. Without Web Locks, local storage is not an atomic cross-tab lock. Neither
+mechanism prevents independently keyed transactions from other devices or
+browsers. A successful save followed by a failed financial-data refresh is
+reported separately; reload or retry the refresh rather than submitting again.
+
+Migration `c84a1f7e28d6` adds nullable expense idempotency fields and preserves
+legacy records and requests. Back up the database, verify migrations in an
+isolated database, and run `alembic upgrade head` before deploying the updated
+backend. See [backup and restore](docs/BACKUP_RESTORE.md).
+
 | Route | Read | Create | Modify |
 |---|---|---|---|
 | `/api/v1/invoices` and `/api/v1/invoices/{id}` | Admin, employee | Admin, employee | Admin |
@@ -202,9 +220,8 @@ The `/expenses` interface supports expense creation, filtering, details and
 administrator editing. Employees can create expenses and view only their own
 records; administrators can view organization expenses. Truck and load choices
 include all API pages, and the backend validates attribution. Expense amounts
-remain decimal strings. Expense creation has no backend idempotency key: if a
-request's outcome is uncertain, review the refreshed expense list before
-submitting another record.
+remain decimal strings. If a request's outcome is uncertain, reconcile the
+refreshed expense list and external records before submitting another record.
 
 Classifications distinguish operating expenses from `financing_principal`,
 `financing_interest`, `capital_expenditure`, and `other_cash_outflow`. Record
@@ -214,6 +231,23 @@ operating expenses and other cash outflows are different measures. This is not
 formal accounting or verified net profit. Credit notes, taxes, extra surcharges,
 refunds, reversals, payment processing, accounting integrations, amortization
 and depreciation are not implemented.
+
+## Fictional showcase
+
+The showcase is optional, development-only, and never runs at startup. It
+creates a separate fictional organization with example.com accounts and
+synthetic operating and financial records; it does not overwrite existing
+accounts. From the project directory, after applying migrations, invoke:
+
+```powershell
+docker compose exec -it backend python -m app.scripts.seed_showcase
+```
+
+Enter and confirm separate passwords securely at the prompts. The script prints
+the fictional account email addresses, not passwords. Repeating the command
+does not duplicate or reset the showcase. Existing conflicting account emails
+abort creation. Never run this workflow against production; provision any
+public demonstration separately.
 
 ## Rate calculator
 

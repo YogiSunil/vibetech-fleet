@@ -154,6 +154,23 @@ def test_expense_scopes_permissions_and_attribution(financial_clients):
     assert admin.patch(f"/api/v1/loads/{booked.id}", json={"truck_id": None}).status_code == 409
 
 
+def test_expense_idempotency_retries_conflicts_and_tenant_scope(financial_clients):
+    (admin, employee, other_employee, other), _, _, _, _, _, _, _ = financial_clients
+    key = str(uuid4())
+    first = expense(employee, idempotency_key=key)
+    assert first.status_code == 201
+    assert "idempotency_key" not in first.json() and "idempotency_hash" not in first.json()
+    retry = expense(employee, idempotency_key=key, amount="30.250")
+    assert retry.status_code == 200 and retry.json()["id"] == first.json()["id"]
+    assert expense(employee, idempotency_key=key, amount="31").status_code == 409
+    assert expense(other_employee, idempotency_key=key).status_code == 409
+    assert expense(other, idempotency_key=key).status_code == 201
+    assert admin.patch(f"/api/v1/expenses/{first.json()['id']}", json={"amount": "40"}).status_code == 200
+    replay_after_edit = expense(employee, idempotency_key=key)
+    assert replay_after_edit.status_code == 200 and replay_after_edit.json()["id"] == first.json()["id"]
+    assert employee.get("/api/v1/expenses").json()["total"] == 1
+
+
 @pytest.mark.parametrize("changes", [
     {"amount": "0"}, {"amount": "-1"}, {"amount": "0.001"},
     {"payment_method": "crypto"}, {"payment_date": "9999-12-31"},

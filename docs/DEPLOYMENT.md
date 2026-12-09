@@ -95,7 +95,9 @@ Planned migration command:
 docker compose exec backend alembic upgrade head
 ```
 
-Database backup and recovery procedures must be implemented and tested before storing real business records.
+See [BACKUP_RESTORE.md](BACKUP_RESTORE.md) for a local backup and isolated
+restore procedure. Production backup scheduling, encrypted off-site storage,
+retention, and recovery exercises must be configured separately.
 
 ## 6. Production Deployment
 
@@ -139,6 +141,12 @@ DNS configuration will be completed after the production server is selected.
 Production traffic must use HTTPS.
 
 The database must not be publicly exposed.
+
+The checked-in Compose configuration is for local use: its ports are bound to
+loopback and the frontend Nginx server listens on HTTP. Production requires a
+properly configured TLS reverse proxy, exact HTTPS allowed origins, and a
+review of trusted proxy and forwarded-header behavior. Do not expose the local
+configuration directly as a production deployment.
 
 ## 8. Environment Variables
 

@@ -12,7 +12,7 @@ import { categories, categoryLabel, classifications, classificationLabel, useExp
 import { ExpenseForm } from './ExpenseForm'
 
 function ExpenseDetail({ id, trucks, loads, onClose, onSaved }: {
-  id: string; trucks: TruckOption[]; loads: Load[]; onClose: () => void; onSaved: () => void
+  id: string; trucks: TruckOption[]; loads: Load[]; onClose: () => void; onSaved: (warning?: string) => void
 }) {
   const { session } = useAuth()
   if (!session) throw new Error('Authenticated session required')
@@ -26,7 +26,7 @@ function ExpenseDetail({ id, trucks, loads, onClose, onSaved }: {
   const effective = trucks.find(option => option.id === item.effective_truck_id)
   const load = loads.find(option => option.id === item.load_id)
   return <section className="panel detail-section"><h2>Expense details</h2>
-    {editing && <ExpenseForm expense={item} trucks={trucks} loads={loads} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); onSaved() }} />}
+    {editing && <ExpenseForm expense={item} trucks={trucks} loads={loads} onClose={() => setEditing(false)} onSaved={warning => { setEditing(false); onSaved(warning) }} />}
     <dl><div><dt>Amount</dt><dd>{money(item.amount, session.organization.currency)}</dd></div><div><dt>Expense date</dt><dd>{item.expense_date}</dd></div>
       <div><dt>Category</dt><dd>{categoryLabel(item.category)}</dd></div><div><dt>Financial classification</dt><dd>{classificationLabel(item.financial_classification)}</dd></div>
       <div><dt>Vendor</dt><dd>{item.vendor ?? 'Unavailable'}</dd></div><div><dt>Description</dt><dd>{item.description ?? 'Unavailable'}</dd></div>
@@ -75,8 +75,8 @@ export function Expenses() {
     {notice && <p role="status">{notice}</p>}
     {(refs.trucks.isError || refs.loads.isError) && <ErrorState message="Truck or load options are unavailable." retry={() => { void refs.trucks.refetch(); void refs.loads.refetch() }} />}
     {(refs.trucks.isLoading || refs.loads.isLoading) && <LoadingSkeleton label="Loading expense options" />}
-    {available && creating && <ExpenseForm trucks={refs.trucks.data!} loads={refs.loads.data!} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); setNotice('Expense recorded.') }} />}
-    {available && selected && <ExpenseDetail key={selected} id={selected} trucks={refs.trucks.data!} loads={refs.loads.data!} onClose={() => setSelected('')} onSaved={() => setNotice('Expense updated.')} />}
+    {available && creating && <ExpenseForm trucks={refs.trucks.data!} loads={refs.loads.data!} onClose={() => setCreating(false)} onSaved={warning => { setCreating(false); setNotice(warning ?? 'Expense recorded.') }} />}
+    {available && selected && <ExpenseDetail key={selected} id={selected} trucks={refs.trucks.data!} loads={refs.loads.data!} onClose={() => setSelected('')} onSaved={warning => setNotice(warning ?? 'Expense updated.')} />}
     <section className="panel" aria-label="Expense list"><div className="management-toolbar">
       <label>Search<input value={search} maxLength={100} onChange={event => { setSearch(event.target.value); setOffset(0) }} placeholder="Vendor, description or reference" /></label>
       <label>Category<select value={category} onChange={event => { setCategory(event.target.value); setOffset(0) }}><option value="">All categories</option>{categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

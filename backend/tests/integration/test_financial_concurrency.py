@@ -141,6 +141,20 @@ def test_expense_creation_races_load_reassignment(resources):
         assert all(expense.truck_id == saved.truck_id for expense in expenses)
 
 
+@pytest.mark.parametrize("conflict", [False, True])
+def test_concurrent_expense_idempotency(resources, conflict):
+    org_id, user_id, _, _, _, _ = resources
+    key = uuid4()
+    def create(db, amount):
+        data = ExpenseCreate(category="diesel", financial_classification="operating", amount=amount, expense_date=date(2026, 1, 1))
+        _, created = create_expense(db, db.get(Organization, org_id), user_id, data, key)
+        return 201 if created else 200
+    result = race([lambda db: create(db, "100"), lambda db: create(db, "101" if conflict else "100")])
+    assert sorted(result) == ([201, 409] if conflict else [200, 201])
+    with Session(engine) as db:
+        assert db.scalar(select(func.count()).select_from(Expense).where(Expense.organization_id == org_id, Expense.idempotency_key == key)) == 1
+
+
 def test_financial_tenant_foreign_keys_and_rollback(resources):
     org_id, user_id, load_id, _, truck_id, _ = resources
     invoice_id = make_invoice(resources)
