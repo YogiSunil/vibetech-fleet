@@ -2,18 +2,20 @@
 
 ## 1. Deployment Status
 
-Status: Pending implementation.
+Status: Deployed on Azure Ubuntu using CapRover 1.16.2 and Docker Swarm.
 
-Proposed production URL: https://fleet.myvibetech.com
+- Production URL: https://fleet.myvibetech.com
+- CapRover dashboard: https://captain.apps.myvibetech.com
 
-The application will use containerized infrastructure for reproducible development and deployment.
-The first hosted GitHub Actions run (CI #1, commit `458714f`) failed during
-backend Python setup. CI #2 passed the backend and frontend jobs but exposed a
-PDF print-popup timeout in the final browser test. CI #3 failed at the same
-flow because the popup URL remained blank. A matching Linux headless
-reproduction downloaded the PDF instead. The revised test verifies the PDF
-and this fallback; its hosted rerun is pending.
-CI is not a production deployment.
+On December 10, 2026, `/frontend-health`, `/health`, and `/ready` returned
+successful production responses. The operator reports that Alembic is at
+`9c4d2e8a731b` (head), `alembic check` found no new upgrade operations, and
+the initial administrator was created. Those database and administrator
+results were supplied by the operator, not independently re-run here.
+
+The latest [hosted CI run](https://github.com/YogiSunil/vibetech-fleet/actions/runs/48477148421)
+passed all three jobs for commit `9f93e17` on `main`; it does not include
+subsequent changes or deploy to production.
 
 ## 2. Infrastructure
 
@@ -24,9 +26,20 @@ CI is not a production deployment.
 | Database | PostgreSQL |
 | Containerization | Docker |
 | Local orchestration | Docker Compose |
-| DNS | Cloudflare |
+| Hosting and orchestration | Azure Ubuntu, Docker Swarm, CapRover 1.16.2 |
+| DNS | Spaceship |
 | CI | GitHub Actions |
-| Monitoring | Uptime Kuma or equivalent |
+| Monitoring | UptimeRobot |
+
+| CapRover app | Swarm service | Internal port |
+|---|---|---|
+| `fleet` | `srv-captain--fleet` | 80 |
+| `fleet-backend` | `srv-captain--fleet-backend` | 8000 |
+| `fleet-db` | `srv-captain--fleet-db` | 5432 |
+
+Frontend Nginx forwards `/api/` to `srv-captain--fleet-backend:8000`;
+the backend reaches PostgreSQL using `srv-captain--fleet-db`. Browser
+authentication remains same-origin.
 
 ### Continuous Integration
 
@@ -68,7 +81,7 @@ Prerequisites:
 - Python
 - Visual Studio Code
 
-Planned initialization commands:
+Initialization commands:
 
 ```bash
 git clone https://github.com/YogiSunil/vibetech-fleet.git
@@ -79,17 +92,18 @@ Create a local .env file using .env.example as a template.
 
 Configure secure environment values before starting the application.
 
-Planned startup command:
+Startup command:
 
 ```bash
 docker compose up --build -d
 ```
 
-Planned local application URL:
+Local application URL:
 
 http://localhost:3000
 
-These instructions must be verified after the Docker infrastructure is implemented.
+The hosted CI run built and exercised an isolated Compose stack. Configure
+local `.env` values before starting it; see [README](../README.md#local-development).
 
 ## 4. Container Management
 
@@ -125,7 +139,7 @@ PostgreSQL uses a persistent named Docker volume.
 
 Alembic manages database schema migrations.
 
-Planned migration command:
+Local migration command:
 
 ```bash
 docker compose exec backend alembic upgrade head
@@ -137,51 +151,150 @@ retention, and recovery exercises must be configured separately.
 
 ## 6. Production Deployment
 
-### Option A: CapRover
+### CapRover 1.16.2
 
-CapRover is the deployment platform specified by the academic project.
+The backend and frontend have separate source archives. The production Nginx
+configuration is separate from the local Compose configuration. No secrets,
+database records, or dependencies belong in either archive.
 
-Planned deployment process:
+Generate archives from the repository root in PowerShell, choosing a local
+output directory:
 
-1. Provision a compatible cloud server.
-2. Install and configure CapRover.
-3. Configure the PostgreSQL service.
-4. Deploy the backend container.
-5. Deploy the frontend container.
-6. Configure internal service communication.
-7. Configure production environment variables.
-8. Run database migrations.
-9. Connect the application domain.
-10. Enable HTTPS.
-11. Verify application functionality.
-12. Configure external uptime monitoring.
+```powershell
+py -3.12 scripts\build_caprover_archives.py --output-dir C:\deploy\fleet
+```
 
-### Option B: Alternative Hosting
+The initial deployment is complete. For configuration review or a future
+redeployment, use the CapRover dashboard at https://captain.apps.myvibetech.com:
 
-Alternative hosting requires instructor approval.
+1. Check that `fleet-db` has persistent storage and is not publicly exposed.
+   Back up any existing database before migrating it.
+2. Set `fleet-backend` to **Do not expose as web app**; it remains reachable
+   on the Docker network at `srv-captain--fleet-backend:8000`. Set one
+   instance and do not publish a host port. Configure its environment below.
+3. Configure `fleet` as a web app, set its container HTTP port to `80`, add
+   `fleet.myvibetech.com` as a custom domain, enable HTTPS for that domain,
+   and enable Force HTTPS. Do not publish a host port. Also enable HTTPS and
+   Force HTTPS for any other enabled frontend domain, or disable that domain.
+   The production proxy assumes TLS terminates at CapRover and explicitly
+   forwards `X-Forwarded-Proto: https`; never expose the frontend container
+   directly over HTTP.
+4. Configure the backend environment in the dashboard, using the existing
+   database's actual name, user and password:
 
-Cloudflare Pages may host the frontend, but FastAPI and PostgreSQL require compatible hosting infrastructure.
+   | Key | Value |
+   |---|---|
+   | `APP_ENV` | `production` |
+   | `APP_NAME` | `VibeTech Fleet` |
+   | `DATABASE_URL` | `postgresql+psycopg://USER:PASSWORD@srv-captain--fleet-db:5432/DBNAME` |
+   | `JWT_SECRET_KEY` | Independently generated random secret, at least 32 characters |
+   | `JWT_ALGORITHM` | `HS256` |
+   | `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` |
+   | `COOKIE_SECURE` | `true` |
+   | `ALLOWED_ORIGINS` | `https://fleet.myvibetech.com` |
 
-The alternative deployment must preserve secure authentication, database persistence, API connectivity, and tenant isolation.
+   Percent-encode reserved characters in the database username, password and
+   database name. A password can be encoded interactively with
+   `python3 -c 'from getpass import getpass; from urllib.parse import quote; print(quote(getpass("Database password: "), safe=""))'`.
+   Treat the output as a secret. Generate a JWT key with
+   `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'` in a private
+   terminal. Paste secrets into CapRover, not the shell command line, Git, or
+   an archive. Protect CapRover configuration and backups, which contain them.
 
-Final hosting selection is pending.
+Install the CapRover CLI on the deployment workstation if needed
+(`npm install -g caprover`), then run these PowerShell commands. The CLI
+prompts for the dashboard password without placing it in shell history:
+
+```powershell
+caprover deploy -u https://captain.apps.myvibetech.com -a fleet-backend -t C:\deploy\fleet\fleet-backend.tar
+caprover deploy -u https://captain.apps.myvibetech.com -a fleet -t C:\deploy\fleet\fleet-frontend.tar
+```
+
+Alternatively upload each tar file under the corresponding app's Deployment
+tab. If an archive build fails, check CapRover build logs before continuing.
+
+For a future migration, on the Ubuntu Docker Swarm manager after the backend
+starts, select its single running container and run migrations. `docker exec`
+does not work on a task located on another Swarm node; run these commands on
+the node hosting it.
+
+```bash
+docker service ps srv-captain--fleet-backend
+BACKEND_ID=$(docker ps --filter label=com.docker.swarm.service.name=srv-captain--fleet-backend --format '{{.ID}}' | head -n 1)
+test -n "$BACKEND_ID" || { echo "Backend container not found on this node" >&2; exit 1; }
+docker exec "$BACKEND_ID" alembic upgrade head
+docker exec "$BACKEND_ID" alembic current
+```
+
+The production administrator already exists. On a **new, empty** database
+only, create the initial organization and administrator interactively. The
+command refuses non-production environments and databases already containing
+an organization or user; it does not overwrite existing data. It requires an
+interactive TTY and prompts twice for a password of 12–128 characters. Never
+use the development seed scripts in production.
+
+```bash
+docker exec -it "$BACKEND_ID" python -m app.scripts.bootstrap_admin
+```
+
+Verify over HTTPS, then sign in using the administrator credentials in a
+browser. The health and readiness URLs are intentionally proxied to the
+backend; readiness checks PostgreSQL connectivity, not migration state.
+
+```bash
+curl -fsS https://fleet.myvibetech.com/frontend-health
+curl -fsS https://fleet.myvibetech.com/health
+curl -fsS https://fleet.myvibetech.com/ready
+curl -fsS -o /dev/null -w 'HTTP %{http_code}\n' https://fleet.myvibetech.com/
+curl -sS -o /dev/null -w 'Unauthenticated HTTP %{http_code}\n' https://fleet.myvibetech.com/api/v1/auth/me
+curl -sS -o /dev/null -w 'Cross-origin HTTP %{http_code}\n' -X POST -H 'Origin: https://example.invalid' https://fleet.myvibetech.com/api/v1/auth/logout
+curl -sSI http://fleet.myvibetech.com/
+docker service logs --tail 100 srv-captain--fleet-backend
+docker service logs --tail 100 srv-captain--fleet
+```
+
+Expected results: `healthy`, backend JSON status `healthy`, readiness JSON
+status `ready`, frontend HTTP 200, unauthenticated API HTTP 401, and
+cross-origin POST HTTP 403. The HTTP response should redirect to HTTPS. In the
+browser verify that the login cookie is `Secure`, `HttpOnly`, and `SameSite=Lax`,
+and that authenticated requests and sign-out work.
+
+Uvicorn's default proxy trust does not trust the frontend container, so it
+does not consume forwarded client IP or protocol headers; Nginx rewrites
+backend HTTP redirects to HTTPS. The in-memory IP login limit can therefore
+be shared across users behind that proxy (and is per process, not global
+across replicas). Configure a properly isolated, explicitly trusted proxy
+network and validate client IPs before changing `FORWARDED_ALLOW_IPS`; never
+blindly trust all forwarded headers. HTTPS termination or another reverse
+proxy such as Cloudflare also requires separately validated client-IP handling.
 
 ## 7. Domain Configuration
 
-Proposed domain:
-
-fleet.myvibetech.com
-
-DNS configuration will be completed after the production server is selected.
+Spaceship provides DNS for `fleet.myvibetech.com`; the production application
+responded over HTTPS on December 10, 2026.
 
 Production traffic must use HTTPS.
 
 The database must not be publicly exposed.
 
+On December 10, 2026, connections from the reviewing network to public ports
+8000 and 5432 timed out. The default backend and database app hostnames returned
+the CapRover catch-all page, not the application health endpoint. These tests
+do not establish firewall rules, alternate published ports, or access from
+other networks. On the Swarm manager, inspect published ports without printing
+service environment variables:
+
+```bash
+docker service ls --format '{{.Name}}'
+docker service inspect srv-captain--fleet-backend --format '{{json .Endpoint.Spec.Ports}}'
+docker service inspect srv-captain--fleet-db --format '{{json .Endpoint.Spec.Ports}}'
+```
+
+Confirm that neither service has published ports and review Azure network
+security groups and host firewall rules, including IPv6 and alternate ports.
+
 The checked-in Compose configuration is for local use: its ports are bound to
-loopback and the frontend Nginx server listens on HTTP. Production requires a
-properly configured TLS reverse proxy, exact HTTPS allowed origins, and a
-review of trusted proxy and forwarded-header behavior. Do not expose the local
+loopback and the frontend Nginx server listens on HTTP. Do not expose the local
 configuration directly as a production deployment.
 
 ## 8. Environment Variables
@@ -190,14 +303,12 @@ Production configuration must include:
 
 - APP_NAME
 - APP_ENV
-- POSTGRES_DB
-- POSTGRES_USER
-- POSTGRES_PASSWORD
 - DATABASE_URL
 - JWT_SECRET_KEY
 - JWT_ALGORITHM
 - ACCESS_TOKEN_EXPIRE_MINUTES
 - COOKIE_SECURE
+- ALLOWED_ORIGINS
 
 Secrets must be configured through the hosting environment rather than committed to Git.
 
@@ -205,7 +316,7 @@ Production authentication cookies must use secure HTTPS configuration.
 
 ## 9. Continuous Integration
 
-GitHub Actions will verify:
+GitHub Actions verifies:
 
 - Backend dependency installation.
 - Automated backend tests.
@@ -214,25 +325,29 @@ GitHub Actions will verify:
 - Frontend production build.
 - Docker image builds.
 
-Build status will be displayed in the README after the workflow is implemented.
+The README links the dynamic CI badge. The cited hosted run passed, but does
+not cover later revisions.
 
 ## 10. Monitoring
 
-Planned endpoints:
+Endpoints:
 
 - /health — Application liveness.
 - /ready — Database readiness.
 
-External monitoring will use Uptime Kuma or an equivalent health check service.
+The operator reports UptimeRobot monitor `804986172` is operational at a
+five-minute interval. The README website badge is a separate live HTTP check;
+the monitor ID alone does not provide a valid UptimeRobot badge. A suitable
+public UptimeRobot status-page or badge URL is still needed for that badge.
 
 Monitoring should verify public application availability without exposing sensitive information.
 
 ## 11. Production Security Checklist
 
-- [ ] HTTPS enabled.
+- [x] HTTPS responds and HTTP redirects to HTTPS.
 - [ ] Strong production credentials configured.
 - [ ] Secure authentication cookies enabled.
-- [ ] CSRF protection verified.
+- [x] A cross-origin POST was rejected with HTTP 403.
 - [ ] Login rate limiting verified.
 - [ ] Tenant isolation tested.
 - [ ] Database access restricted.
@@ -240,24 +355,24 @@ Monitoring should verify public application availability without exposing sensit
 - [ ] Database backup configured.
 - [ ] Database recovery tested.
 - [ ] Sensitive information excluded from logs.
-- [ ] Public repository reviewed for secrets.
+- [x] Tracked files and locally reachable history reviewed for common secret patterns; no real secret confirmed.
 
 ## 12. Deployment Verification
 
-- [ ] Docker images build successfully.
-- [ ] All required services start successfully.
-- [ ] Database migrations complete.
+- [x] Docker Compose images built in hosted CI.
+- [x] Public frontend and backend health/readiness endpoints respond.
+- [x] Operator reports migrations at `9c4d2e8a731b` and a clean Alembic check.
 - [ ] Database persistence verified.
 - [ ] Frontend communicates with backend.
 - [ ] Authentication works.
-- [ ] Public domain resolves.
-- [ ] HTTPS works.
-- [ ] Health endpoints respond.
-- [ ] External uptime monitoring works.
-- [ ] README badges display actual status.
+- [x] Public domain resolves.
+- [x] HTTPS works.
+- [x] Health endpoints respond.
+- [x] Operator reports external uptime monitoring is active.
+- [x] CI and independent website-status badges return live results.
 
 ## 13. Deployment Notes
 
-This document describes the planned deployment architecture.
-
-Commands, hosting configuration, and recovery procedures must be updated after successful implementation and verification.
+Complete production backup scheduling, encrypted off-site storage, retention,
+and recovery testing separately; local backup instructions are not a production
+backup strategy.

@@ -1,4 +1,6 @@
 
+import logging
+
 from fastapi import (
     APIRouter,
     HTTPException,
@@ -22,6 +24,9 @@ from app.schemas.auth import (
     UserResponse,
 )
 from app.services.auth_service import login_user
+
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
@@ -53,6 +58,7 @@ def login(
     )
 
     if result is None:
+        logger.warning("Authentication failed: invalid credentials or inactive account")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",

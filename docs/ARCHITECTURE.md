@@ -47,8 +47,8 @@ Microservices are outside the initial MVP scope.
 
 ```mermaid
 flowchart TD
-    U[User Browser] -->|HTTPS| CF[Cloudflare]
-    CF --> N[Nginx Frontend]
+    U[User Browser] -->|HTTPS| C[CapRover reverse proxy on Azure]
+    C --> N[Nginx Frontend]
     N --> R[React Application]
     N -->|API Requests| F[FastAPI Backend]
     F --> S[Business Services]
@@ -56,10 +56,12 @@ flowchart TD
     O --> P[(PostgreSQL)]
     P --> V[Persistent Docker Volume]
     G[GitHub Actions] --> B[Build and Test]
-    M[Uptime Monitor] -->|Health Check| CF
+    M[UptimeRobot] -->|Health Check| C
 ```
 
-Cloudflare represents the proposed production DNS and HTTPS proxy configuration. Final hosting infrastructure remains subject to deployment approval.
+Spaceship provides DNS. CapRover on Azure terminates HTTPS and runs the
+frontend, backend, and PostgreSQL services on Docker Swarm. See the
+[deployment guide](DEPLOYMENT.md) for verified results and remaining checks.
 
 ## 4. Technology Stack
 
@@ -765,33 +767,17 @@ The initial CI workflow includes:
 5. Frontend production build.
 6. Docker image builds.
 
-The README will display a build-status badge after the workflow is configured.
+The README displays a build-status badge for the hosted workflow.
 
 Automatic production deployment is optional for the MVP.
 
 ## 16. Deployment Architecture
 
-### Option A: CapRover
-
-The academic deployment target is CapRover on a compatible virtual private server.
-
-Cloudflare may provide DNS management and HTTPS proxy services.
-
-PostgreSQL requires persistent storage and private network access.
-
-The proposed public domain is:
-
-https://fleet.myvibetech.com
-
-### Option B: Alternative Hosting
-
-If approved by the instructor, the application may use alternative container-compatible hosting.
-
-Cloudflare Pages may host the static frontend, but a conventional FastAPI backend and PostgreSQL database require compatible separate hosting.
-
-An alternative deployment must preserve authentication security, API connectivity, and tenant isolation.
-
-Final hosting selection remains pending.
+The application is deployed on Azure Ubuntu using CapRover and Docker Swarm at
+https://fleet.myvibetech.com. The frontend and backend are separate services;
+PostgreSQL requires persistent storage and private network access. The
+[deployment guide](DEPLOYMENT.md) distinguishes operator-reported results
+from independent verification.
 
 ## 17. Monitoring and Observability
 
@@ -799,7 +785,7 @@ The application provides:
 
 - Application health endpoint.
 - Database readiness endpoint.
-- Structured application logging.
+- Application logging.
 - External uptime monitoring.
 - Build status reporting.
 - Website monitoring badge.

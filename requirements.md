@@ -1,49 +1,36 @@
 # ACS 3220 — Final Project Requirements
 
-## Project Information
-
 - Project: VibeTech Fleet
-- Student: Sunil Nath
 - Course: ACS 3220 — Docker, DevOps, and Deployments
-- Repository: https://github.com/YogiSunil/vibetech-fleet
-- Proposed website: https://fleet.myvibetech.com
+- Application: https://fleet.myvibetech.com
 
-## Project Requirements
+## Original project requirements
 
-| Category | Requirement | Status / evidence |
-|---|---|---|
-| Docker | Include Dockerfile and docker-compose.yml in the repository | Implemented; see repository root. |
-| Docker | Verify successful Docker and Docker Compose builds | Hosted CI #3 passed builds, migrations, health checks, and 10 browser tests; the final PDF popup URL assertion failed in Linux headless Chromium. Revised test requires hosted verification. |
-| CI | Run backend, frontend, Docker, and browser checks on GitHub Actions | Hosted CI #3: backend (358 tests) and frontend (121 tests) passed; Docker/browser failed at the final PDF popup assertion. The revised test verifies the headless PDF download fallback; hosted rerun pending. |
-| Deployment | Deploy through CapRover using a personal domain | Pending production deployment. |
-| Deployment | Configure external uptime monitoring using Uptime Kuma or an equivalent service | Pending production setup. |
-| Documentation | Include build and website monitoring badges in README | Dynamic CI badge implemented; latest hosted run failed at final browser test; corrected hosted result pending; monitoring badge pending. |
-| Documentation | Document container build and startup instructions in README | Documented; local verification is tracked separately from production deployment. |
+The requirements below summarize the [official final-project rubric](https://github.com/Tech-at-DU/ACS-3220-Docker-DevOps-Deployments/blob/master/Projects/FinalProject.md).
+Checks indicate evidence observed as of December 10, 2026; they are not claims
+that a Gradescope submission has been made.
+
+| Category | Requirement | ✅ | Evidence |
+|---|---|:---:|---|
+| Docker | Provide Dockerfile and Compose configuration | ✅ | Both are in the repository root. |
+| Docker | Build the Docker and Compose setup successfully | ✅ | [Hosted CI run 48477148421](https://github.com/YogiSunil/vibetech-fleet/actions/runs/48477148421) built and tested the Compose stack successfully on commit `9f93e17`. |
+| Deployment | Deploy with CapRover on an owned domain | ✅ | `https://fleet.myvibetech.com` and the production health endpoints responded successfully; the operator reports Azure and CapRover deployment. |
+| Deployment | Monitor availability with a health-check service | ✅ | Operator reports UptimeRobot monitor `804986172`, checked every five minutes. The independent website-status badge also queries the public health endpoint. |
+| Docs | Show build and website-monitoring badges in the README | ✅ | The CI and independent website-status badges both returned successful live responses. A badge sourced from UptimeRobot itself remains outstanding. |
+| Docs | Document container build and run steps | ✅ | See the README local-development section and Docker commands. |
+
+The cited CI result covers commit `9f93e17`; later changes require a subsequent
+hosted run. The UptimeRobot monitor itself was not queried independently because
+its public status page was not supplied; its monitor ID alone cannot
+authenticate the UptimeRobot badge.
 
 ## Deliverables
 
 - [ ] Technical blog post completed.
 - [ ] Blog post link submitted through Gradescope.
-- [ ] GitHub repository completed.
+- [ ] Final repository reviewed, committed, and pushed.
 - [ ] GitHub repository link submitted through Gradescope.
 
-## Submission
-
-Gradescope: https://www.gradescope.com/courses/295888
-
-Deadline: Last day of class at 11:59 PM.
-
-## Deployment Note
-
-CapRover remains the required deployment platform unless the instructor explicitly approves an alternative.
-
-## Progress Tracking
-
-Status distinguishes implementation, local verification, hosted GitHub Actions
-verification, and production deployment. Requirements remain pending at the
-stage for which evidence is not yet available; a local pass is not a hosted CI
-or production deployment result.
-
-## Official Assignment
-
-https://github.com/Tech-at-DU/ACS-3220-Docker-DevOps-Deployments/blob/master/Projects/FinalProject.md
+Both submissions are due on the last day of class at 11:59 PM; consult the
+[official assignment](https://github.com/Tech-at-DU/ACS-3220-Docker-DevOps-Deployments/blob/master/Projects/FinalProject.md)
+and [Gradescope](https://www.gradescope.com/courses/295888).

@@ -1,6 +1,9 @@
 # VibeTech Fleet
 
 [![CI](https://github.com/YogiSunil/vibetech-fleet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/YogiSunil/vibetech-fleet/actions/workflows/ci.yml)
+[![Website status](https://img.shields.io/website?url=https%3A%2F%2Ffleet.myvibetech.com%2Ffrontend-health&label=website)](https://fleet.myvibetech.com/frontend-health)
+
+**Production:** [https://fleet.myvibetech.com](https://fleet.myvibetech.com)
 
 A multi-tenant-ready fleet management platform for trucking operations. The
 current backend includes authentication, Fleet, Customer, Load, financial, rate
@@ -17,6 +20,23 @@ product areas described in the approved design documents remain planned work.
 | ORM and migrations | SQLAlchemy 2.x, Alembic |
 | Testing | Pytest, Vitest, React Testing Library, Playwright |
 | Containerization | Docker, Docker Compose |
+
+## Architecture and deployment
+
+The browser connects over HTTPS to the `fleet` frontend on Azure. CapRover's
+reverse proxy terminates HTTPS; frontend Nginx serves the React application and
+forwards same-origin `/api/` requests to `fleet-backend` on port 8000. FastAPI
+uses the private `fleet-db` PostgreSQL 16 service and Alembic migrations.
+Docker Swarm runs the CapRover services. Spaceship hosts DNS.
+
+The production deployment uses CapRover 1.16.2. UptimeRobot monitors the
+application at a five-minute interval (monitor ID `804986172`, reported by the
+operator). The website badge above is an independent live HTTP check, not an
+UptimeRobot status badge. A working UptimeRobot badge requires a public
+status-page or badge URL; the monitor ID alone is insufficient.
+
+The deployment procedure, environment settings, health checks, and operational
+limitations are in the [deployment guide](docs/DEPLOYMENT.md).
 
 ## Continuous integration
 
@@ -436,10 +456,22 @@ intelligence or a formal accounting system.
 
 Prerequisites: Docker Desktop with Docker Compose and Git.
 
-1. Copy `.env.example` to `.env` and set secure local values.
-2. Start the services:
+1. Clone the repository and create local configuration:
 
    ```powershell
+   git clone https://github.com/YogiSunil/vibetech-fleet.git
+   cd vibetech-fleet
+   Copy-Item .env.example .env
+   ```
+
+   Edit `.env`: replace the placeholder database password and JWT secret with
+   local values, use a JWT secret of at least 32 characters, and ensure the
+   database password in `DATABASE_URL` matches `POSTGRES_PASSWORD`. Never
+   commit `.env` or use production credentials locally.
+2. Build and start the services:
+
+   ```powershell
+   docker compose build
    docker compose up --build -d
    ```
 
@@ -448,6 +480,12 @@ Prerequisites: Docker Desktop with Docker Compose and Git.
    ```powershell
    docker compose exec backend alembic upgrade head
    ```
+
+Stop the stack with `docker compose down`; it preserves the database volume.
+Individual image builds, if needed, can be run from the repository root with
+`docker build -t vibetech-fleet-backend -f Dockerfile .` and
+`docker build -t vibetech-fleet-frontend -f frontend/Dockerfile frontend`.
+For normal local use, Compose supplies the required environment and networking.
 
 The numeric-integrity migration `f5e8a1b29c04` requires existing load and
 truck numeric values to be free of PostgreSQL NaN. Inspect and resolve any
@@ -486,7 +524,7 @@ Calculator pages are functional. Both
 administrators and employees can search, filter, create, and edit customers,
 including activating or deactivating them. Both roles can view trucks and their
 operating profiles; only administrators can create or modify trucks and change
-their status. Settings and user management remain placeholders.
+their status. Settings and user management are available to authorized users.
 Administrators see operational and
 financial analytics; employees see operational metrics only. Dashboard activity
 dates use the organization's timezone, while receivables and status counts are
@@ -599,9 +637,11 @@ development database or `.env`.
 ## Project Status
 
 Fleet, Customer, Load, Invoice, Payment, Expense, Rate Calculator, Dashboard,
-Settings and User Management workflows are implemented and verified locally.
-Production deployment, monitoring, and academic submission requirements remain
-pending; no deployment or uptime-monitoring status is claimed here.
+Settings and User Management workflows are implemented. The application is
+deployed on Azure/CapRover; production health and readiness endpoints responded
+successfully on December 10, 2026. The hosted CI run for `9f93e17` passed;
+later changes require a subsequent hosted run. See
+[requirements.md](requirements.md) for submission status and outstanding items.
 
 ## Academic Project
 

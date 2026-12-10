@@ -1,9 +1,14 @@
 
 from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import jwt
+import pytest
+from fastapi import HTTPException, Request, Response
+from sqlalchemy.orm import Session
 
+from app.api.v1.endpoints import auth
 from app.core.config import settings
 from app.core.security import (
     create_access_token,
@@ -11,6 +16,22 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+from app.schemas.auth import LoginRequest
+
+
+def test_failed_login_is_logged_without_credentials(monkeypatch, caplog):
+    monkeypatch.setattr(auth, "enforce_login_rate_limit", lambda *args: None)
+    monkeypatch.setattr(auth, "login_user", lambda *args: None)
+    credentials = LoginRequest(email="person@example.com", password="private-password")
+    request = Request({"type": "http", "method": "POST", "path": "/api/v1/auth/login", "headers": []})
+
+    with caplog.at_level("WARNING"), pytest.raises(HTTPException) as exc:
+        auth.login(credentials, request, Response(), MagicMock(spec=Session))
+
+    assert exc.value.status_code == 401
+    assert "Authentication failed" in caplog.text
+    assert credentials.email not in caplog.text
+    assert credentials.password not in caplog.text
 
 
 def test_password_hash_is_not_plaintext():
