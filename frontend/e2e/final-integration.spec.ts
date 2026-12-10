@@ -148,11 +148,17 @@ test('complete fictional workflow reconciles dashboard and persists', async ({ p
   await expect(page.getByTitle('Invoice PDF preview')).toHaveAttribute('src', `/api/v1/invoices/${invoiceId}/pdf?disposition=inline`)
   await page.waitForTimeout(2000)
   await shot(page, '15-invoice-pdf-preview.png')
-  const [printPage] = await Promise.all([
+  const printPdfUrl = new URL(`/api/v1/invoices/${invoiceId}/pdf?disposition=inline`, process.env.E2E_BASE_URL!).href
+  const [printPage, printPdfResponse] = await Promise.all([
     page.waitForEvent('popup'),
+    page.context().waitForEvent('response', response =>
+      response.url() === printPdfUrl && response.request().isNavigationRequest(),
+    ),
     page.getByRole('button', { name: 'Open to print' }).click(),
   ])
-  await printPage.waitForLoadState('domcontentloaded')
+  expect(printPdfResponse.status()).toBe(200)
+  expect(printPdfResponse.headers()['content-type']).toBe('application/pdf')
+  await expect(printPage).toHaveURL(printPdfUrl)
   await printPage.waitForTimeout(2000)
   if (process.env.E2E_SCREENSHOTS) await printPage.screenshot({ path: join(process.env.E2E_SCREENSHOTS, '18-invoice-pdf-print.png') })
   await printPage.close()

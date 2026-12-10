@@ -17,7 +17,9 @@ The backend job already uses `python:3.12-slim`. The correction removes the
 unnecessary setup-python and pip-cache configuration from that container job,
 then verifies its Python 3.12 interpreter and module-invoked pip before package
 installation. The PostgreSQL 16 service, restricted test role, database guard,
-and test commands remain unchanged.
+and test commands remain unchanged. The follow-up hosted run passed backend and
+frontend, but exposed a separate timeout in the final PDF-print browser test.
+That test was corrected locally; its hosted rerun is still pending.
 
 ## Hosted failure evidence
 
@@ -41,6 +43,36 @@ Successfully set up CPython (3.12.16)
 ```
 
 The excerpt contains no credentials or private application data.
+
+## Follow-up hosted run and browser correction
+
+The corrected Python workflow ran as [CI #2](https://github.com/YogiSunil/vibetech-fleet/actions/runs/48452292883)
+on commit `cd5ab088cb1391e2289677bb0f730b35fc95ccb8`. The backend job passed,
+including all **358 tests**; the frontend job passed, including all **121
+tests**. Compose image builds, migrations, health checks, and the first seven
+browser suites passed. The final integration test timed out after 180 seconds
+at `printPage.waitForLoadState('domcontentloaded')` after opening the inline PDF
+in a popup. The log reported `networkidle` but not `domcontentloaded`.
+
+The popup is displaying a PDF, whose browser/plugin load lifecycle is not a
+reliable `domcontentloaded` signal in headless CI. The test now waits for the
+popup's navigation response and asserts its expected URL, HTTP 200 status, and
+`application/pdf` content type instead. It retains the existing separate
+assertion that the PDF endpoint returns a `%PDF-` body signature. No
+application behavior was changed.
+
+Sanitized hosted failure excerpt:
+
+```text
+Test timeout of 180000ms exceeded.
+Error: page.waitForLoadState: Test timeout of 180000ms exceeded.
+"networkidle" event fired
+> 155 |   await printPage.waitForLoadState('domcontentloaded')
+```
+
+The corrected final-integration spec then passed locally in **51.9 seconds**
+against a fresh isolated Compose database. This local run used the installed
+Chrome browser; GitHub's Playwright Chromium still requires a hosted rerun.
 
 ## Root cause
 
@@ -68,14 +100,17 @@ verified interpreter rather than relying on a standalone executable path.
     frontend and Docker/Playwright jobs unchanged.
   - setup-python remains pinned in the Docker/browser host job, where the
     workflow uses host Python to run its Compose smoke script.
+- `frontend/e2e/final-integration.spec.ts` now verifies the PDF print popup by
+  its navigation response and URL rather than waiting on the PDF viewer's
+  `domcontentloaded` event.
 - `docs/DEPLOYMENT.md` and `requirements.md` now record the failed first hosted
-  run and distinguish local verification from the pending hosted rerun.
+  run, the follow-up browser failure, and the pending hosted rerun.
 - `docs/reports/CI_IMPLEMENTATION_REPORT.md` now describes the current Python
-  setup and links this diagnosis.
+  setup and latest hosted results.
 - This report records the hosted error and verification evidence.
 
-No application features, backend tests, database safety code, or migrations
-were modified.
+No application code, backend tests, database safety code, or migrations were
+modified. The final-integration Playwright test was updated.
 
 ## Verification results
 
@@ -94,23 +129,28 @@ were modified.
   passed at head `9c4d2e8a731b`, with no new upgrade operations. The full
   backend suite passed: **358 passed**, with one existing Starlette/httpx
   deprecation warning.
-- **Docker and browser verification:** the isolated Compose smoke workflow
-  built both images, passed migrations/schema checks, service health,
-  backend readiness, frontend health/API proxy, and invoice-PDF import checks.
-  All **11 Playwright tests across 8 specs passed** using isolated fictional
-  data. The run's exact containers, network, and volume were removed.
+- **Latest hosted Docker/browser run:** image builds, migrations/schema checks,
+  service health, backend readiness, frontend health/API proxy, and invoice-PDF
+  import passed. Ten browser tests passed; the final-integration print popup
+  timed out at the PDF load-state wait. The corrected final-integration test
+  passed locally in 51.9 seconds against isolated fictional data.
+- **Earlier full local browser run:** all **11 tests across 8 specs** passed
+  before the latest hosted run exposed the browser-specific load-state
+  difference. No claim is made that the full local suite has been rerun after
+  the final-integration assertion change.
 - **Development environment:** the existing development database was not used
   for tests or modified. Its database, backend, and frontend services remained
   healthy; `/health`, `/ready`, and `/frontend-health` returned HTTP 200.
-- **Hosted frontend result:** the original run passed its frontend checks,
-  including all **121 frontend tests**. No frontend source was changed.
+- **Hosted frontend result:** both hosted runs passed their frontend job; the
+  first run reported all **121 frontend tests** passing. No frontend application
+  code changed; the final-integration Playwright spec was updated.
 
 `actionlint` is not installed in the local environment; YAML parsing and
 structural checks were used instead.
 
 ## Remaining limitations
 
-The corrected workflow has not been run on GitHub because no commit or push was
-made. The initial hosted Docker/Playwright job was skipped; the equivalent
-isolated local Compose and browser workflow passed. Hosted confirmation of the
-correction remains pending.
+The Python workflow correction has passed on GitHub. The latest hosted run
+still failed at the final PDF-print test; the revised test passes locally, but
+has not yet been rerun on GitHub. No commit or push was made, so final hosted
+confirmation remains pending.

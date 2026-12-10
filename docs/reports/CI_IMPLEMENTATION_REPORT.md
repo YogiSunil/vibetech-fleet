@@ -7,11 +7,12 @@ Repository baseline: `main` at `f49b274c4628a9420c68933c67d0c11dd961b44c`
 
 Added a GitHub Actions workflow for backend, frontend, Docker Compose, and
 browser verification. Local validation passed using isolated PostgreSQL and
-Compose resources. The first hosted run failed in the backend Python setup
-step before tests ran; the targeted correction and its evidence are in
+Compose resources. The first hosted run failed in backend Python setup; the
+correction passed in the second hosted run, along with backend and frontend
+checks. That run exposed a PDF print-popup timeout in the final browser test;
+the test is corrected locally and awaiting hosted rerun. Details are in
 `CI_CORRECTION_REPORT.md`. No production deployment or production secrets were
-used, and no migration was applied to the development database. No commit or
-push was performed. A hosted rerun remains pending.
+used, and no migration was applied to the development database.
 
 ## Workflow
 
@@ -57,6 +58,8 @@ defaults remain unchanged for local development.
 - `docs/DEPLOYMENT.md` — CI workflow and deployment-status documentation.
 - `docs/reports/CI_IMPLEMENTATION_REPORT.md` — this report.
 - `docs/reports/CI_CORRECTION_REPORT.md` — hosted failure diagnosis and fix.
+- `frontend/e2e/final-integration.spec.ts` — asserts the PDF print popup
+  response and destination without relying on the PDF viewer load event.
 
 No application business logic or migration file was changed. The schema head
 remains `9c4d2e8a731b`; no new database migration was introduced.
@@ -81,13 +84,20 @@ database.
 | Frontend `/frontend-health` | HTTP 200 |
 | Frontend API proxy | Returned the expected unauthenticated HTTP 401 |
 | Invoice PDF service import | Passed in the built backend image |
-| Browser suites | **11 passed** across 8 existing Playwright specs |
+| Browser suites | Earlier full local run: **11 passed** before the popup assertion change; latest hosted run: 10 passed and final-integration timed out; corrected final-integration passed locally |
 | Local development application | Still running; all three services healthy and health endpoints returned HTTP 200 |
 | Isolated CI cleanup | Verified no CI containers or volumes remained after the completed run |
 
 The browser total comprises 1 rate-calculator test, 4 dashboard tests, and 1
 test each for customer/fleet, loads, invoices, expenses, settings, and final
 integration.
+
+Hosted run #2 passed the backend (**358 tests**) and frontend (**121 tests**).
+The Compose job passed builds, migrations, health checks, and its first seven
+browser suites; the final-integration test timed out waiting for the PDF popup's
+`domcontentloaded` state. The updated test was rerun locally against an isolated
+Compose database and passed. GitHub-hosted confirmation of that test edit is
+pending.
 
 Existing development records were not read or modified; the current
 development database volume and running application containers were preserved.
@@ -108,13 +118,15 @@ Sanitized full output for the completed local runs is included in
 
 ## Decisions and limitations
 
-- Existing browser specs were reused; no application-facing tests or test
-  dependencies were changed.
+- Existing browser specs are reused; the final-integration PDF popup assertion
+  was made resilient to browser PDF-viewer load events. No application code or
+  test dependencies were changed.
 - The Compose overrides preserve existing default ports and `.env` behavior.
 - CI uses only disposable, run-scoped credentials and fictional test data.
-- The README badge is dynamic and currently reflects the failed first hosted
-  run; the corrected workflow has not yet been pushed for hosted verification.
+- The README badge is dynamic and currently reflects the latest hosted run's
+  final browser-test failure; the corrected test has not yet been pushed for
+  hosted verification.
 - CapRover deployment, external uptime monitoring, and a monitoring badge
   remain pending; this workflow does not deploy.
-- No commit or push was made, so hosted verification of the correction remains
-  pending.
+- No commit or push was made, so hosted verification of the browser-test
+  correction remains pending.
