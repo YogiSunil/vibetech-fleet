@@ -13,11 +13,11 @@
 | Category | Requirement | Status / evidence |
 |---|---|---|
 | Docker | Include Dockerfile and docker-compose.yml in the repository | Implemented; see repository root. |
-| Docker | Verify successful Docker and Docker Compose builds | Verified locally with the isolated Compose workflow; hosted CI verification pending. |
-| CI | Run backend, frontend, Docker, and browser checks on GitHub Actions | Implemented and verified locally; hosted Actions verification pending. |
+| Docker | Verify successful Docker and Docker Compose builds | Verified locally with the isolated Compose workflow; the first hosted CI run skipped this job after backend setup failed. Hosted rerun pending. |
+| CI | Run backend, frontend, Docker, and browser checks on GitHub Actions | First hosted run: frontend passed; backend failed before tests during Python setup; Docker/browser skipped. Corrected workflow verified locally; hosted rerun pending. |
 | Deployment | Deploy through CapRover using a personal domain | Pending production deployment. |
 | Deployment | Configure external uptime monitoring using Uptime Kuma or an equivalent service | Pending production setup. |
-| Documentation | Include build and website monitoring badges in README | Dynamic CI badge implemented; hosted result pending; monitoring badge pending. |
+| Documentation | Include build and website monitoring badges in README | Dynamic CI badge implemented; first hosted run failed at backend setup; corrected hosted result pending; monitoring badge pending. |
 | Documentation | Document container build and startup instructions in README | Documented; local verification is tracked separately from production deployment. |
 
 ## Deliverables

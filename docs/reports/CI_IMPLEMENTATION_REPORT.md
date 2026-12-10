@@ -7,17 +7,20 @@ Repository baseline: `main` at `f49b274c4628a9420c68933c67d0c11dd961b44c`
 
 Added a GitHub Actions workflow for backend, frontend, Docker Compose, and
 browser verification. Local validation passed using isolated PostgreSQL and
-Compose resources. No production deployment, production secrets, database
-migration, commit, or push was performed. The first hosted GitHub Actions run
-remains pending.
+Compose resources. The first hosted run failed in the backend Python setup
+step before tests ran; the targeted correction and its evidence are in
+`CI_CORRECTION_REPORT.md`. No production deployment or production secrets were
+used, and no migration was applied to the development database. No commit or
+push was performed. A hosted rerun remains pending.
 
 ## Workflow
 
 `.github/workflows/ci.yml` runs for pushes and pull requests targeting `main`
 and supports manual dispatch. The workflow and each job have `contents: read`
 permissions. Checkout, setup-python, and setup-node actions are pinned to
-immutable commit SHAs; Python dependencies use pip caching and Node
-dependencies use npm caching.
+immutable commit SHAs. The backend job uses the Python 3.12 container's own
+interpreter and module-invoked pip, while the Node jobs retain npm caching.
+The Docker/browser host job retains its pinned setup-python action.
 
 The backend job uses Python 3.12 and PostgreSQL 16. It creates a disposable
 `fleet_test` role without superuser, database-creation, or role-creation
@@ -53,6 +56,7 @@ defaults remain unchanged for local development.
 - `requirements.md` — evidence-based local/hosted/production status.
 - `docs/DEPLOYMENT.md` — CI workflow and deployment-status documentation.
 - `docs/reports/CI_IMPLEMENTATION_REPORT.md` — this report.
+- `docs/reports/CI_CORRECTION_REPORT.md` — hosted failure diagnosis and fix.
 
 No application business logic or migration file was changed. The schema head
 remains `9c4d2e8a731b`; no new database migration was introduced.
@@ -108,9 +112,9 @@ Sanitized full output for the completed local runs is included in
   dependencies were changed.
 - The Compose overrides preserve existing default ports and `.env` behavior.
 - CI uses only disposable, run-scoped credentials and fictional test data.
-- The README badge is dynamic, but its hosted status cannot be known until the
-  workflow runs in GitHub Actions.
+- The README badge is dynamic and currently reflects the failed first hosted
+  run; the corrected workflow has not yet been pushed for hosted verification.
 - CapRover deployment, external uptime monitoring, and a monitoring badge
   remain pending; this workflow does not deploy.
-- No commit or push was made, so GitHub-hosted Actions verification remains
+- No commit or push was made, so hosted verification of the correction remains
   pending.

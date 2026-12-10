@@ -7,8 +7,9 @@ Status: Pending implementation.
 Proposed production URL: https://fleet.myvibetech.com
 
 The application will use containerized infrastructure for reproducible development and deployment.
-The repository includes a GitHub Actions CI workflow; its first hosted run is
-pending. CI is not a production deployment.
+The first hosted GitHub Actions run (CI #1, commit `458714f`) failed in the
+backend Python setup step before tests could start. The setup was corrected and
+verified locally; a hosted rerun is pending. CI is not a production deployment.
 
 ## 2. Infrastructure
 
