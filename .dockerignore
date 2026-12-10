@@ -1,4 +1,3 @@
-@'
 .git
 .github
 .gitignore
@@ -39,4 +38,3 @@ private_data
 docs
 README.md
 requirements.md
-'@ | Set-Content -Encoding ascii .dockerignore

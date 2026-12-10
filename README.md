@@ -1,5 +1,7 @@
 # VibeTech Fleet
 
+[![CI](https://github.com/YogiSunil/vibetech-fleet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/YogiSunil/vibetech-fleet/actions/workflows/ci.yml)
+
 A multi-tenant-ready fleet management platform for trucking operations. The
 current backend includes authentication, Fleet, Customer, Load, financial, rate
 calculator, dashboard, Settings, and User Management APIs; other
@@ -15,6 +17,43 @@ product areas described in the approved design documents remain planned work.
 | ORM and migrations | SQLAlchemy 2.x, Alembic |
 | Testing | Pytest, Vitest, React Testing Library, Playwright |
 | Containerization | Docker, Docker Compose |
+
+## Continuous integration
+
+GitHub Actions runs on pushes and pull requests targeting `main`, and can also
+be started manually from the repository's Actions tab. The workflow uses
+read-only repository permissions, immutable action commit pins, and isolated
+test-only databases; it does not deploy the application or use production
+credentials.
+
+The backend job runs the complete Python 3.12/PostgreSQL 16 test suite with the
+repository's non-superuser database guard and checks Alembic upgrade, current
+head, and schema consistency. The frontend job runs type-checking, lint, Vitest,
+and the production build on Node 24. The Docker/browser job builds both images,
+starts a uniquely named disposable Compose stack, checks health/readiness and
+the Nginx API proxy, applies migrations, and runs the existing Playwright suites
+against fictional accounts. The ordinary browser suites and final integration
+suite use separate fresh databases.
+
+To run the same isolated Docker and browser checks locally, install the
+frontend dependencies and Playwright's browser first:
+
+```bash
+cd frontend
+npm ci
+npx playwright install chromium
+cd ..
+python scripts/ci_compose_smoke.py
+```
+
+The script generates temporary test-only credentials and a private environment
+file, uses a unique Compose project and database volume, and removes only that
+disposable stack. It does not read or overwrite the normal `.env` file or the
+development database volume. For the backend test setup and frontend unit
+commands, see [Tests](#tests). To inspect a hosted run, open the repository's
+Actions tab, select the CI run and job, then review the failed step logs. A
+green local run does not imply that GitHub-hosted CI or production deployment
+has been verified.
 
 ## Settings and user management
 
@@ -529,6 +568,23 @@ For unit-only runs, select `tests/unit`; no PostgreSQL connection is required.
 Configure the normal required application settings for those tests. The project
 also includes PostgreSQL checks for tenant isolation, constraints, concurrent
 updates, duplicate creation, and transaction recovery.
+
+Frontend checks run from `frontend`:
+
+```bash
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+For the isolated Docker and browser integration workflow, install Chromium with
+`npx playwright install chromium` from `frontend`, then run
+`python scripts/ci_compose_smoke.py` from the repository root. It builds both
+images, verifies Compose migrations and health endpoints, and runs all existing
+Playwright suites against fresh fictional records. It never uses the normal
+development database or `.env`.
 
 ## Documentation
 

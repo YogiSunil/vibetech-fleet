@@ -7,6 +7,8 @@ Status: Pending implementation.
 Proposed production URL: https://fleet.myvibetech.com
 
 The application will use containerized infrastructure for reproducible development and deployment.
+The repository includes a GitHub Actions CI workflow; its first hosted run is
+pending. CI is not a production deployment.
 
 ## 2. Infrastructure
 
@@ -20,6 +22,30 @@ The application will use containerized infrastructure for reproducible developme
 | DNS | Cloudflare |
 | CI | GitHub Actions |
 | Monitoring | Uptime Kuma or equivalent |
+
+### Continuous Integration
+
+The workflow at `.github/workflows/ci.yml` runs for pushes and pull requests to
+`main`, or by manual dispatch. It uses read-only repository permissions and
+immutable action commit SHAs. It does not require production secrets or deploy
+images.
+
+The backend job uses Python 3.12 and PostgreSQL 16, creates a disposable
+non-superuser test role, checks Alembic migrations/schema, and runs the full
+backend suite. The frontend job runs type-check, lint, tests, and build with
+Node 24. The Docker/browser job builds both application images, starts an
+isolated Compose project, verifies service health/readiness and the API proxy,
+then executes the existing Playwright suites against fictional records. The
+final integration browser flow gets its own fresh database. Each run removes
+only the temporary Compose project and its volume.
+
+Developers can run frontend checks from `frontend` with `npm ci`,
+`npm run typecheck`, `npm run lint`, `npm test`, and `npm run build`. After
+installing Playwright Chromium with `npx playwright install chromium`, run
+`python scripts/ci_compose_smoke.py` from the repository root for isolated
+Docker, migration, health, proxy, and browser validation. Backend test setup
+and its strict disposable-database requirements are documented in the README
+[Tests](../README.md#tests) section.
 
 ## 3. Local Development
 

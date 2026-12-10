@@ -10,14 +10,15 @@
 
 ## Project Requirements
 
-| Category | Requirement | ✅ |
+| Category | Requirement | Status / evidence |
 |---|---|---|
-| Docker | Include Dockerfile and docker-compose.yml in the repository | |
-| Docker | Verify successful Docker and Docker Compose builds | |
-| Deployment | Deploy through CapRover using a personal domain | |
-| Deployment | Configure external uptime monitoring using Uptime Kuma or an equivalent service | |
-| Documentation | Include build and website monitoring badges in README | |
-| Documentation | Document container build and startup instructions in README | |
+| Docker | Include Dockerfile and docker-compose.yml in the repository | Implemented; see repository root. |
+| Docker | Verify successful Docker and Docker Compose builds | Verified locally with the isolated Compose workflow; hosted CI verification pending. |
+| CI | Run backend, frontend, Docker, and browser checks on GitHub Actions | Implemented and verified locally; hosted Actions verification pending. |
+| Deployment | Deploy through CapRover using a personal domain | Pending production deployment. |
+| Deployment | Configure external uptime monitoring using Uptime Kuma or an equivalent service | Pending production setup. |
+| Documentation | Include build and website monitoring badges in README | Dynamic CI badge implemented; hosted result pending; monitoring badge pending. |
+| Documentation | Document container build and startup instructions in README | Documented; local verification is tracked separately from production deployment. |
 
 ## Deliverables
 
@@ -38,7 +39,10 @@ CapRover remains the required deployment platform unless the instructor explicit
 
 ## Progress Tracking
 
-Requirements will be marked complete only after successful implementation and verification.
+Status distinguishes implementation, local verification, hosted GitHub Actions
+verification, and production deployment. Requirements remain pending at the
+stage for which evidence is not yet available; a local pass is not a hosted CI
+or production deployment result.
 
 ## Official Assignment
 

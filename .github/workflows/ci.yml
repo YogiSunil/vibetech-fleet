@@ -1,0 +1,201 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests (Python 3.12 / PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: python:3.12-slim
+    permissions:
+      contents: read
+    services:
+      fleet-test-db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: vibetech_fleet_test
+          POSTGRES_USER: fleet_test_admin
+          POSTGRES_PASSWORD: ci-admin-${{ github.run_id }}-${{ github.run_attempt }}
+        options: >-
+          --health-cmd "pg_isready -U fleet_test_admin -d vibetech_fleet_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      APP_ENV: testing
+      CI_DB_ADMIN_PASSWORD: ci-admin-${{ github.run_id }}-${{ github.run_attempt }}
+      TEST_DB_PASSWORD: ci-test-${{ github.run_id }}-${{ github.run_attempt }}
+      TEST_DATABASE_URL: postgresql+psycopg://fleet_test:ci-test-${{ github.run_id }}-${{ github.run_attempt }}@fleet-test-db:5432/vibetech_fleet_test
+      DATABASE_URL: postgresql+psycopg://fleet_test:ci-test-${{ github.run_id }}-${{ github.run_attempt }}@fleet-test-db:5432/vibetech_fleet_test
+      JWT_SECRET_KEY: ci-only-signing-key-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Create the guarded non-superuser test role
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+
+          import psycopg
+          from psycopg import sql
+
+          test_url = urlsplit(os.environ["TEST_DATABASE_URL"])
+          if (
+              test_url.scheme != "postgresql+psycopg"
+              or test_url.hostname != "fleet-test-db"
+              or test_url.username != "fleet_test"
+              or test_url.path != "/vibetech_fleet_test"
+              or test_url.query
+              or test_url.fragment
+          ):
+              raise SystemExit("Refusing to configure an unexpected test database.")
+
+          with psycopg.connect(
+              host="fleet-test-db",
+              port=5432,
+              dbname="vibetech_fleet_test",
+              user="fleet_test_admin",
+              password=os.environ["CI_DB_ADMIN_PASSWORD"],
+              autocommit=True,
+          ) as connection:
+              connection.execute(
+                  sql.SQL(
+                      "CREATE ROLE {} LOGIN PASSWORD {} "
+                      "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION"
+                  ).format(
+                      sql.Identifier("fleet_test"),
+                      sql.Literal(os.environ["TEST_DB_PASSWORD"]),
+                  )
+              )
+              connection.execute(
+                  sql.SQL("ALTER DATABASE {} OWNER TO {}").format(
+                      sql.Identifier("vibetech_fleet_test"),
+                      sql.Identifier("fleet_test"),
+                  )
+              )
+              role = connection.execute(
+                  "SELECT rolsuper, rolcreatedb, rolcreaterole "
+                  "FROM pg_roles WHERE rolname = %s",
+                  ("fleet_test",),
+              ).fetchone()
+              if role != (False, False, False):
+                  raise SystemExit("The integration test role must not be privileged.")
+
+          print("Disposable PostgreSQL test role is non-superuser.")
+          PY
+
+      - name: Verify migrations and schema
+        working-directory: backend
+        run: |
+          python -m alembic upgrade head
+          python -m alembic current
+          python -m alembic check
+
+      - name: Run the complete backend suite
+        working-directory: backend
+        run: python -m pytest -p no:cacheprovider tests -q
+
+  frontend:
+    name: Frontend checks (Node 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Type-check
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Build production frontend
+        working-directory: frontend
+        run: npm run build
+
+  docker-and-browser:
+    name: Docker Compose and Playwright integration
+    runs-on: ubuntu-latest
+    needs:
+      - backend
+      - frontend
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Chromium and system dependencies
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Build and verify isolated Compose stack and browser flows
+        run: python scripts/ci_compose_smoke.py
