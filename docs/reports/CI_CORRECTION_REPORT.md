@@ -19,7 +19,9 @@ then verifies its Python 3.12 interpreter and module-invoked pip before package
 installation. The PostgreSQL 16 service, restricted test role, database guard,
 and test commands remain unchanged. The follow-up hosted run passed backend and
 frontend, but exposed a separate timeout in the final PDF-print browser test.
-That test was corrected locally; its hosted rerun is still pending.
+The first test correction then failed in CI #3 on the popup URL assertion.
+The subsequent correction and its evidence are documented in
+`CI_BROWSER_CORRECTION_REPORT.md`; a new hosted rerun is pending.
 
 ## Hosted failure evidence
 
@@ -70,9 +72,10 @@ Error: page.waitForLoadState: Test timeout of 180000ms exceeded.
 > 155 |   await printPage.waitForLoadState('domcontentloaded')
 ```
 
-The corrected final-integration spec then passed locally in **51.9 seconds**
-against a fresh isolated Compose database. This local run used the installed
-Chrome browser; GitHub's Playwright Chromium still requires a hosted rerun.
+That revision passed locally in **51.9 seconds** using installed Windows
+Chrome, but CI #3 failed at the popup URL assertion. A matching Linux headless
+reproduction handled the inline PDF as a download instead. See
+`CI_BROWSER_CORRECTION_REPORT.md` for the subsequent correction.
 
 ## Root cause
 
@@ -129,11 +132,12 @@ modified. The final-integration Playwright test was updated.
   passed at head `9c4d2e8a731b`, with no new upgrade operations. The full
   backend suite passed: **358 passed**, with one existing Starlette/httpx
   deprecation warning.
-- **Latest hosted Docker/browser run:** image builds, migrations/schema checks,
+- **Hosted CI #2 Docker/browser run:** image builds, migrations/schema checks,
   service health, backend readiness, frontend health/API proxy, and invoice-PDF
   import passed. Ten browser tests passed; the final-integration print popup
-  timed out at the PDF load-state wait. The corrected final-integration test
-  passed locally in 51.9 seconds against isolated fictional data.
+  timed out at the PDF load-state wait. The first revised test passed locally,
+  but failed the popup URL check in CI #3. See the browser correction report
+  for the newer revision and its regression results.
 - **Earlier full local browser run:** all **11 tests across 8 specs** passed
   before the latest hosted run exposed the browser-specific load-state
   difference. No claim is made that the full local suite has been rerun after
@@ -141,8 +145,8 @@ modified. The final-integration Playwright test was updated.
 - **Development environment:** the existing development database was not used
   for tests or modified. Its database, backend, and frontend services remained
   healthy; `/health`, `/ready`, and `/frontend-health` returned HTTP 200.
-- **Hosted frontend result:** both hosted runs passed their frontend job; the
-  first run reported all **121 frontend tests** passing. No frontend application
+- **Hosted frontend result:** all three hosted runs passed their frontend job;
+  CI #3 reported all **121 frontend tests** passing. No frontend application
   code changed; the final-integration Playwright spec was updated.
 
 `actionlint` is not installed in the local environment; YAML parsing and
@@ -150,7 +154,6 @@ structural checks were used instead.
 
 ## Remaining limitations
 
-The Python workflow correction has passed on GitHub. The latest hosted run
-still failed at the final PDF-print test; the revised test passes locally, but
-has not yet been rerun on GitHub. No commit or push was made, so final hosted
-confirmation remains pending.
+The Python workflow correction has passed on GitHub. CI #3 still failed at the
+final PDF-print test. The newer browser correction has not yet been run on
+GitHub; hosted confirmation remains pending.

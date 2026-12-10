@@ -1,9 +1,25 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Download, type Page } from '@playwright/test'
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 
 async function shot(page: Page, name: string) {
   if (process.env.E2E_SCREENSHOTS) await page.screenshot({ path: join(process.env.E2E_SCREENSHOTS, name), fullPage: true })
+}
+
+async function expectWorkflowInvoicePdf(bytes: Uint8Array) {
+  const loadingTask = getDocument({ data: new Uint8Array(bytes) })
+  const document = await loadingTask.promise
+  expect(document.numPages).toBeGreaterThan(0)
+  const text: string[] = []
+  for (let number = 1; number <= document.numPages; number++) {
+    const content = await (await document.getPage(number)).getTextContent()
+    text.push(...content.items.flatMap(item => 'str' in item ? [item.str] : []))
+  }
+  await loadingTask.destroy()
+  expect(text.join(' ')).toContain('FLOW-INV-1')
+  expect(text.join(' ')).toContain('Fictional Workflow Fleet')
+  expect(text.join(' ')).not.toContain('Fictional Workflow Fleet Updated')
 }
 
 async function login(page: Page, email: string) {
@@ -146,9 +162,14 @@ test('complete fictional workflow reconciles dashboard and persists', async ({ p
   await page.getByRole('button', { name: 'Preview PDF' }).click()
   await expect(page.getByTitle('Invoice PDF preview')).toBeVisible()
   await expect(page.getByTitle('Invoice PDF preview')).toHaveAttribute('src', `/api/v1/invoices/${invoiceId}/pdf?disposition=inline`)
+  await expect(page.getByText('If the preview is unavailable, download the PDF or open it in your browser’s PDF viewer.')).toBeVisible()
   await page.waitForTimeout(2000)
   await shot(page, '15-invoice-pdf-preview.png')
   const printPdfUrl = new URL(`/api/v1/invoices/${invoiceId}/pdf?disposition=inline`, process.env.E2E_BASE_URL!).href
+  const downloads: Download[] = []
+  const recordDownload = (download: Download) => downloads.push(download)
+  page.once('popup', popup => popup.on('download', recordDownload))
+  page.on('download', recordDownload)
   const [printPage, printPdfResponse] = await Promise.all([
     page.waitForEvent('popup'),
     page.context().waitForEvent('response', response =>
@@ -158,10 +179,31 @@ test('complete fictional workflow reconciles dashboard and persists', async ({ p
   ])
   expect(printPdfResponse.status()).toBe(200)
   expect(printPdfResponse.headers()['content-type']).toBe('application/pdf')
-  await expect(printPage).toHaveURL(printPdfUrl)
-  await printPage.waitForTimeout(2000)
-  if (process.env.E2E_SCREENSHOTS) await printPage.screenshot({ path: join(process.env.E2E_SCREENSHOTS, '18-invoice-pdf-print.png') })
+  expect(printPdfResponse.request().frame().page()).toBe(printPage)
+  const inlinePdf = await page.request.get(printPdfUrl)
+  expect(inlinePdf.status()).toBe(200)
+  expect(inlinePdf.headers()['content-type']).toBe('application/pdf')
+  await expectWorkflowInvoicePdf(await inlinePdf.body())
+  if (process.platform === 'linux' && !process.env.CHROME_PATH) {
+    await expect.poll(() => ['', 'about:blank', printPdfUrl].includes(printPage.url())).toBe(true)
+    if (printPage.url() !== printPdfUrl) {
+      await expect.poll(() => downloads.length).toBe(1)
+      expect(downloads[0].url()).toBe(printPdfUrl)
+      expect(downloads[0].suggestedFilename()).toBe('invoice-FLOW-INV-1.pdf')
+      const path = await downloads[0].path()
+      if (!path) throw new Error('Headless PDF fallback download was not saved')
+      await expectWorkflowInvoicePdf(await readFile(path))
+      test.info().annotations.push({ type: 'pdf-viewer', description: 'Linux headless shell downloaded the inline PDF instead of exposing a native viewer.' })
+    } else {
+      expect(downloads).toEqual([])
+    }
+  } else {
+    await expect(printPage).toHaveURL(printPdfUrl)
+    expect(downloads).toEqual([])
+  }
+  if (process.env.E2E_SCREENSHOTS && printPage.url() === printPdfUrl) await printPage.screenshot({ path: join(process.env.E2E_SCREENSHOTS, '18-invoice-pdf-print.png') })
   await printPage.close()
+  page.off('download', recordDownload)
   await page.getByRole('button', { name: 'Close PDF preview' }).click()
   const [invoiceDownload] = await Promise.all([
     page.waitForEvent('download'),

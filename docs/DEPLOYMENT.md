@@ -9,8 +9,10 @@ Proposed production URL: https://fleet.myvibetech.com
 The application will use containerized infrastructure for reproducible development and deployment.
 The first hosted GitHub Actions run (CI #1, commit `458714f`) failed during
 backend Python setup. CI #2 passed the backend and frontend jobs but exposed a
-PDF print-popup timeout in the final browser test. The browser test was
-corrected and its targeted run passed locally; another hosted run is pending.
+PDF print-popup timeout in the final browser test. CI #3 failed at the same
+flow because the popup URL remained blank. A matching Linux headless
+reproduction downloaded the PDF instead. The revised test verifies the PDF
+and this fallback; its hosted rerun is pending.
 CI is not a production deployment.
 
 ## 2. Infrastructure
@@ -49,6 +51,11 @@ installing Playwright Chromium with `npx playwright install chromium`, run
 Docker, migration, health, proxy, and browser validation. Backend test setup
 and its strict disposable-database requirements are documented in the README
 [Tests](../README.md#tests) section.
+
+Linux headless Chromium may download an inline PDF instead of showing its
+native viewer. The integration test checks that download and the PDF contents;
+it does not establish that a headed browser rendered the document or that
+physical printing succeeded. Those require separate manual verification.
 
 ## 3. Local Development
 

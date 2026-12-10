@@ -13,8 +13,8 @@
 | Category | Requirement | Status / evidence |
 |---|---|---|
 | Docker | Include Dockerfile and docker-compose.yml in the repository | Implemented; see repository root. |
-| Docker | Verify successful Docker and Docker Compose builds | Local isolated Compose builds passed. Hosted CI #2 passed builds, migrations, health checks, and seven browser suites; final PDF print-popup test timed out. Its assertion is corrected locally; hosted rerun pending. |
-| CI | Run backend, frontend, Docker, and browser checks on GitHub Actions | Hosted CI #2: backend (358 tests) and frontend (121 tests) passed; Docker/browser failed only at final PDF print-popup load-state wait. Corrected test passes locally; hosted rerun pending. |
+| Docker | Verify successful Docker and Docker Compose builds | Hosted CI #3 passed builds, migrations, health checks, and 10 browser tests; the final PDF popup URL assertion failed in Linux headless Chromium. Revised test requires hosted verification. |
+| CI | Run backend, frontend, Docker, and browser checks on GitHub Actions | Hosted CI #3: backend (358 tests) and frontend (121 tests) passed; Docker/browser failed at the final PDF popup assertion. The revised test verifies the headless PDF download fallback; hosted rerun pending. |
 | Deployment | Deploy through CapRover using a personal domain | Pending production deployment. |
 | Deployment | Configure external uptime monitoring using Uptime Kuma or an equivalent service | Pending production setup. |
 | Documentation | Include build and website monitoring badges in README | Dynamic CI badge implemented; latest hosted run failed at final browser test; corrected hosted result pending; monitoring badge pending. |
